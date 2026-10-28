@@ -1,0 +1,55 @@
+# Сборка xogram (Arch / CachyOS)
+
+## Один раз
+
+1. Ключи API: <https://my.telegram.org> → *API development tools* → создать приложение
+   (название `xogram`, платформа Desktop). Затем:
+   ```sh
+   cp .env.example .env   # и вписать XOGRAM_API_ID / XOGRAM_API_HASH
+   ```
+2. Зависимости:
+   ```sh
+   ./scripts/install-deps.sh
+   ```
+3. Место на диске: **~30–45 ГБ** свободно (исходники уже ~1.1 ГБ, build ~15–25 ГБ, ccache до 5–10 ГБ).
+
+## Сборка (на ночь)
+
+```sh
+./scripts/build.sh                 # Release, 8 потоков
+JOBS=6 ./scripts/build.sh          # если система свопится
+BUILD_TYPE=Debug ./scripts/build.sh
+```
+
+Что делает скрипт:
+1. Скачивает tdlib на коммите, который указан в апстримном Dockerfile, и собирает
+   только `tde2e` (E2E для групповых звонков) → `deps/tde2e-install`.
+2. Конфигурирует клиент в `build/client` (Ninja, ccache и mold, если они установлены,
+   автообновление выключено).
+3. Собирает. Лог пишется в `build/build-*.log`.
+
+Первая сборка занимает примерно 1–3 часа. Повторные сборки с ccache идут быстрее
+(пересобирается только изменённое).
+
+Бинарник: `build/client/bin/AyuGram` (на этапе 2 переименуем в `xogram`).
+
+Запускай с отдельной папкой данных, чтобы не задеть установленный Telegram/AyuGram
+(до этапа 2 у клиента ещё общие с AyuGram пути):
+```sh
+./build/client/bin/AyuGram -workdir ~/.local/share/xogram-dev
+```
+
+## Если что-то упало
+
+- `Could not find tde2e` → удали `deps/tde2e-install` и запусти скрипт снова.
+- Ошибки про Qt / приватные заголовки Qt → проверь, что `qt6-base` обновлён
+  вместе со всей системой (`sudo pacman -Syu`): tdesktop чувствителен к версии Qt.
+- Компилятор убит OOM killer'ом → уменьши `JOBS`.
+- Пришли лог (`build/build-*.log`, последние ~100 строк) — разберёмся.
+
+## Ревизия апстрима
+
+| Что | Значение |
+|---|---|
+| AyuGramDesktop | ветка `dev`, `v7.2.9-2-g0f2a31bb42` |
+| tdlib (tde2e) | `51743dfd01dff6179e2d8f7095729caa4e2222e9` |

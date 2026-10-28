@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Устанавливает всё, что нужно для сборки xogram на Arch / CachyOS.
+set -euo pipefail
+
+# Рантайм-зависимости (как у ayugram-desktop / telegram-desktop в Arch)
+runtime=(
+  abseil-cpp ada cmark-gfm ffmpeg glib2 hunspell kcoreaddons libavif libfido2
+  libheif libjpeg-turbo libjxl libpipewire libsrtp libvpx libxcb libxcomposite
+  libxdamage libxext libxfixes libxkbcommon libxrandr libxtst lz4 minizip openal
+  openh264 openssl opus pipewire qt6-base qt6-declarative qt6-imageformats
+  qt6-svg qt6-wayland rnnoise tlottie xxhash
+)
+
+# Сборочные зависимости
+build=(
+  base-devel git cmake ninja python boost boost-libs glib2-devel
+  gobject-introspection qt6-shadertools gperf libtg_owt microsoft-gsl range-v3
+  tl-expected vulkan-headers
+  ccache mold      # ускорение пересборок и линковки
+  pybind11         # этап 3: встроенный Python для плагинов
+)
+
+# Опционально: интеграция с десктопом
+optional=(xdg-desktop-portal)
+
+sudo pacman -S --needed "${runtime[@]}" "${build[@]}" "${optional[@]}"

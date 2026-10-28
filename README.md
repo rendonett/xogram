@@ -1,0 +1,13 @@
+# xogram
+
+Десктопный Telegram-клиент для Linux на базе форка
+[AyuGramDesktop](https://github.com/AyuGram/AyuGramDesktop) с Python-плагинами,
+совместимыми с плагинами [exteraGram](https://plugins.exteragram.app/docs).
+
+- План и этапы: [ROADMAP.md](ROADMAP.md)
+- Сборка: [docs/building.md](docs/building.md)
+- niri / KDE / Windows: [docs/platforms.md](docs/platforms.md)
+
+Код клиента лежит в `client/` (отдельный git-репозиторий, форк AyuGramDesktop).
+
+Лицензия: GPL-3.0-or-later WITH OpenSSL-exception.

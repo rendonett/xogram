@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Сборка xogram: tde2e (из tdlib) + клиент.
+#
+#   ./scripts/build.sh              # Release
+#   BUILD_TYPE=Debug ./scripts/build.sh
+#   JOBS=6 ./scripts/build.sh       # если не хватает RAM
+#
+# Ключи берутся из .env в корне (см. .env.example).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CLIENT="$ROOT/client"
+DEPS="$ROOT/deps"
+BUILD="$ROOT/build"
+
+[[ -f "$ROOT/.env" ]] && source "$ROOT/.env"
+: "${XOGRAM_API_ID:?Задай XOGRAM_API_ID в .env (https://my.telegram.org)}"
+: "${XOGRAM_API_HASH:?Задай XOGRAM_API_HASH в .env (https://my.telegram.org)}"
+
+BUILD_TYPE="${BUILD_TYPE:-Release}"
+JOBS="${JOBS:-8}"   # ~1.5–2 ГБ RAM на поток в тяжёлых файлах
+
+free_gb=$(df --output=avail -BG "$ROOT" | tail -1 | tr -dc '0-9')
+if (( free_gb < 30 )); then
+  echo "!! Свободно ${free_gb} ГБ, рекомендуется >= 30 ГБ. Продолжить? [y/N]"
+  read -r ans; [[ "$ans" == [yY] ]] || exit 1
+fi
+
+mkdir -p "$DEPS" "$BUILD"
+LOG="$BUILD/build-$(date +%Y%m%d-%H%M%S).log"
+exec > >(tee -a "$LOG") 2>&1
+echo "== лог: $LOG"
+start=$(date +%s)
+
+# --- 1. tde2e ---------------------------------------------------------------
+# Коммит tdlib берём из Dockerfile апстрима, чтобы он менялся вместе с мерджами.
+TD_COMMIT=$(awk '/^git init tde2e/{f=1} f && /fetch --depth=1 origin/{print $NF; exit}' \
+  "$CLIENT/Telegram/build/docker/centos_env/Dockerfile")
+[[ "$TD_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "Не нашёл коммит tdlib в Dockerfile"; exit 1; }
+TD_SRC="$DEPS/td"
+TD_INSTALL="$DEPS/tde2e-install"
+TD_STAMP="$TD_INSTALL/.commit"
+
+if [[ "$(cat "$TD_STAMP" 2>/dev/null)" != "$TD_COMMIT" ]]; then
+  echo "== tde2e @ $TD_COMMIT"
+  rm -rf "$TD_SRC" "$TD_INSTALL"
+  git init -q "$TD_SRC"
+  git -C "$TD_SRC" remote add origin https://github.com/tdlib/td.git
+  git -C "$TD_SRC" fetch --depth=1 origin "$TD_COMMIT"
+  git -C "$TD_SRC" reset -q --hard FETCH_HEAD
+  cmake -S "$TD_SRC" -B "$TD_SRC/build" -G Ninja -Wno-dev \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$TD_INSTALL" \
+    -DTD_E2E_ONLY=ON
+  cmake --build "$TD_SRC/build" -j "$JOBS"
+  cmake --install "$TD_SRC/build"
+  echo "$TD_COMMIT" > "$TD_STAMP"
+else
+  echo "== tde2e уже собран ($TD_COMMIT)"
+fi
+
+# --- 2. Клиент --------------------------------------------------------------
+extra=()
+command -v ccache >/dev/null && extra+=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+command -v mold   >/dev/null && extra+=(-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=mold -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=mold)
+
+echo "== configure ($BUILD_TYPE, -j$JOBS)"
+cmake -S "$CLIENT" -B "$BUILD/client" -G Ninja -Wno-dev \
+  -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+  -DCMAKE_INSTALL_PREFIX="$ROOT/dist" \
+  -DTDESKTOP_API_ID="$XOGRAM_API_ID" \
+  -DTDESKTOP_API_HASH="$XOGRAM_API_HASH" \
+  -DDESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+  -Dtde2e_DIR="$TD_INSTALL/lib/cmake/tde2e" \
+  "${extra[@]}"
+
+echo "== build"
+cmake --build "$BUILD/client" -j "$JOBS"
+
+mins=$(( ($(date +%s) - start) / 60 ))
+echo
+echo "== готово за ${mins} мин"
+echo "== бинарник: $(find "$BUILD/client/bin" -maxdepth 1 -type f -executable | head -1)"
