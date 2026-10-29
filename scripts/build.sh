@@ -61,6 +61,9 @@ fi
 
 # --- 2. Клиент --------------------------------------------------------------
 extra=()
+# ccache по умолчанию живёт в ~/.cache — держим его рядом с проектом
+export CCACHE_DIR="${CCACHE_DIR:-$DEPS/ccache}"
+export CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-8G}"
 command -v ccache >/dev/null && extra+=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
 command -v mold   >/dev/null && extra+=(-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=mold -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=mold)
 
