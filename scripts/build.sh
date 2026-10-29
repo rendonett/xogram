@@ -28,6 +28,7 @@ JOBS="${JOBS:-8}"   # ~1.5–2 ГБ RAM на поток в тяжёлых фай
 free_gb=$(df --output=avail -BG "$ROOT" | tail -1 | tr -dc '0-9')
 if (( free_gb < 30 )); then
   echo "!! Свободно ${free_gb} ГБ, рекомендуется >= 30 ГБ. Продолжить? [y/N]"
+  [[ -t 0 ]] || exit 1   # в фоне спросить некого
   read -r ans; [[ "$ans" == [yY] ]] || exit 1
 fi
 
@@ -85,7 +86,11 @@ cmake -S "$CLIENT" -B "$BUILD/client" -G Ninja -Wno-dev \
 echo "== build"
 cmake --build "$BUILD/client" -j "$JOBS"
 
+# Готовое приложение кладём в dist/, чтобы build/ можно было удалить
+echo "== install → $ROOT/dist"
+cmake --install "$BUILD/client" --strip
+
 mins=$(( ($(date +%s) - start) / 60 ))
 echo
 echo "== готово за ${mins} мин"
-echo "== бинарник: $(find "$BUILD/client/bin" -maxdepth 1 -type f -executable | head -1)"
+echo "== приложение: $(find "$ROOT/dist/bin" -maxdepth 1 -type f -executable | head -1)"

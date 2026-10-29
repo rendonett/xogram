@@ -31,12 +31,21 @@ BUILD_TYPE=Debug ./scripts/build.sh
 Первая сборка занимает примерно 1–3 часа. Повторные сборки с ccache идут быстрее
 (пересобирается только изменённое).
 
-Бинарник: `build/client/bin/AyuGram` (на этапе 2 переименуем в `xogram`).
+Готовое приложение ставится в `dist/` (`dist/bin/AyuGram`, на этапе 2 переименуем
+в `xogram`). Оно не зависит от `build/`.
+
+## Освободить место после сборки
+
+```sh
+./scripts/clean.sh          # удалить build/ (~20 ГБ), ccache оставить — пересборка ~15–40 мин
+./scripts/clean.sh --all    # удалить и ccache — следующая сборка снова 1–3 часа
+```
+`dist/` и логи (переезжают в `dist/logs/`) не удаляются.
 
 Запускай с отдельной папкой данных, чтобы не задеть установленный Telegram/AyuGram
 (до этапа 2 у клиента ещё общие с AyuGram пути):
 ```sh
-./build/client/bin/AyuGram -workdir ~/.local/share/xogram-dev
+./dist/bin/AyuGram -workdir ~/.local/share/xogram-dev
 ```
 
 ## Если что-то упало
