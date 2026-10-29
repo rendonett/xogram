@@ -23,4 +23,6 @@ build=(
 # Опционально: интеграция с десктопом
 optional=(xdg-desktop-portal)
 
-sudo pacman -S --needed "${runtime[@]}" "${build[@]}" "${optional[@]}"
+# -Syu, а не -S: со старой базой пакетов зеркала отдают 404 на уже удалённые
+# версии, а -Sy без -u в Arch — частичное обновление, так делать нельзя.
+sudo pacman -Syu --needed "${runtime[@]}" "${build[@]}" "${optional[@]}"
