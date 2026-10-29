@@ -17,6 +17,11 @@ BUILD="$ROOT/build"
 : "${XOGRAM_API_ID:?Задай XOGRAM_API_ID в .env (https://my.telegram.org)}"
 : "${XOGRAM_API_HASH:?Задай XOGRAM_API_HASH в .env (https://my.telegram.org)}"
 
+# Обёртки /usr/lib/ccache/bin из PATH убираем: ccache подключается через
+# CMAKE_*_COMPILER_LAUNCHER, иначе компилятор завернётся в него дважды.
+PATH=$(tr ':' '\n' <<<"$PATH" | grep -vx '/usr/lib/ccache/bin/\?' | paste -sd:)
+export PATH
+
 BUILD_TYPE="${BUILD_TYPE:-Release}"
 JOBS="${JOBS:-8}"   # ~1.5–2 ГБ RAM на поток в тяжёлых файлах
 
