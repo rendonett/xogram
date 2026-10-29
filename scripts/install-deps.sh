@@ -23,6 +23,12 @@ build=(
 # Опционально: интеграция с десктопом
 optional=(xdg-desktop-portal)
 
-# -Syu, а не -S: со старой базой пакетов зеркала отдают 404 на уже удалённые
+# По умолчанию -Syu: со старой базой пакетов зеркала отдают 404 на уже удалённые
 # версии, а -Sy без -u в Arch — частичное обновление, так делать нельзя.
-sudo pacman -Syu --needed "${runtime[@]}" "${build[@]}" "${optional[@]}"
+# NO_UPGRADE=1 — ставить без обновления системы (то, что пропало с зеркал,
+# придётся взять из archive.archlinux.org через pacman -U).
+if [[ "${NO_UPGRADE:-0}" == 1 ]]; then
+  sudo pacman -S --needed "${runtime[@]}" "${build[@]}" "${optional[@]}"
+else
+  sudo pacman -Syu --needed "${runtime[@]}" "${build[@]}" "${optional[@]}"
+fi
