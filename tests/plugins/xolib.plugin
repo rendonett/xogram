@@ -1,0 +1,16 @@
+__id__ = "xolib_test"
+__name__ = "Library Test"
+__version__ = "1.0"
+
+from base_plugin import BasePlugin
+
+registry = []
+
+
+def register(name):
+    registry.append(name)
+    return len(registry)
+
+
+class XoLib(BasePlugin):
+    pass

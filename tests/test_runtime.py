@@ -174,6 +174,27 @@ assert [type(e).__name__ for e in fixed.updates[0].message.entities] == ["TL_mes
 host.uninstall("xogram_anti_spoiler")
 assert TL["TL_messages_getHistory"].constructor not in fake.hooks_state["requests"]
 
+# --- library plugins, load order, implicit requirements -------------------------------
+import shutil as _sh  # noqa: E402
+for name in ("xolib.plugin", "consumer.plugin"):
+    _sh.copy(os.path.join(HERE, "plugins", name), plugins_dir)
+host.manager.discover()
+order = [i.id for i in host.manager._load_order(list(host.manager.plugins.values()))]
+assert order.index("xolib_test") < order.index("a_consumer_test"), order
+host.manager.load_enabled()
+assert host.manager.instance("a_consumer_test").slot == 1
+import xolib_test  # noqa: E402
+assert xolib_test.registry == ["a_consumer_test"]
+host.uninstall("xolib_test")
+assert "xolib_test" not in sys.modules
+host.uninstall("a_consumer_test")
+from xogram_runtime.plugins import PluginInfo  # noqa: E402
+probe = os.path.join(fake.paths()["data"], "probe.plugin")
+with open(probe, "w") as f:
+    f.write("__id__='probe'\n__name__='p'\nimport audioop\nimport requests\n")
+need = host.manager._implicit_requirements(PluginInfo(id="probe", name="p", path=probe))
+assert need == (["audioop-lts"] if sys.version_info >= (3, 13) else []), need
+
 # --- disable / uninstall ---------------------------------------------------------------
 assert host.set_enabled("ghost_test", False)
 assert host.pre_request(0, 4, typing.serialize()) is None

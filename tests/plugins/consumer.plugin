@@ -1,0 +1,11 @@
+__id__ = "a_consumer_test"
+__name__ = "Consumer Test"
+__version__ = "1.0"
+
+from base_plugin import BasePlugin
+
+
+class Consumer(BasePlugin):
+    def on_plugin_load(self):
+        import xolib_test
+        self.slot = xolib_test.register(self.id)

@@ -21,7 +21,12 @@ build=(
 )
 
 # Опционально: интеграция с десктопом
-optional=(xdg-desktop-portal)
+optional=(
+  xdg-desktop-portal
+  # библиотеки, которые exteraGram даёт плагинам из коробки
+  python-pip python-requests python-beautifulsoup4 python-lxml python-packaging
+  python-pillow python-yaml
+)
 
 # По умолчанию -Syu: со старой базой пакетов зеркала отдают 404 на уже удалённые
 # версии, а -Sy без -u в Arch — частичное обновление, так делать нельзя.
