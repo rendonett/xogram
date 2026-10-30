@@ -6,8 +6,8 @@ xogram запускает плагины exteraGram (`.plugin`, Python) чере
 
 ## Как поставить
 
-- Нажми на `.plugin`-файл в любом чате → «Install».
-- Или: Настройки → xogram → **Plugins** → «Install from file».
+- Нажми на `.plugin` / `.elyx` / `.eaf`-файл в любом чате → «Install».
+- Или: боковое меню → **Plugins** (или Настройки → xogram → Plugins) → «Install from file».
 - Файлы лежат в `<папка данных>/xogram/plugins/`, настройки плагинов — в
   `<папка данных>/xogram/settings/<id>.json`, `__requirements__` ставятся через pip
   в `<папка данных>/xogram/site-packages/`.
@@ -21,19 +21,20 @@ xogram запускает плагины exteraGram (`.plugin`, Python) чере
 | Метаданные `__id__`, `__name__`, `__description__`, `__author__`, `__version__`, `__requirements__`… (читаются через AST) | ✅ |
 | `BasePlugin`: `on_plugin_load/unload`, `on_app_event`, `get/set_setting`, `export/import_settings`, `self.logger`, `self.client()` | ✅ |
 | `add_hook` + `pre_request_hook` / `post_request_hook` (любые TL-методы) | ✅ |
-| `on_update_hook` / `on_updates_hook` (`TL_updates`, `TL_updatesCombined`, `TL_updateShort`; `updateShortMessage` приходит как `TL_updateNewMessage`) | ✅ |
+| `on_update_hook` / `on_updates_hook` (`TL_updates`, `TL_updatesCombined`, `TL_updateShort`; `updateShortMessage` приходит как `TL_updateNewMessage`; сообщения и апдейты из `getDifference` / `getChannelDifference` тоже) | ✅ |
 | `add_on_send_message_hook` / `on_send_message_hook` (текстовые сообщения: `message`, `entities`, `notify`, `scheduleDate`, `replyToMsg`) | ✅ |
 | `HookStrategy.DEFAULT / CANCEL / MODIFY / MODIFY_FINAL`, приоритеты | ✅ |
 | `org.telegram.tgnet.TLRPC.*` — все конструкторы/методы из `api.tl` клиента, Java-имена классов и полей, `ArrayList` | ✅ |
-| `client_utils.send_request`, `send_text`, `send_message` (текст), `edit_message` (текст), `run_on_queue`, `get_user_config`, `get_messages_controller().getUser/getChat` | ✅ |
+| `client_utils.send_request`, `send_text`, `send_message`, `send_photo/document/video/audio`, `edit_message` (текст), `run_on_queue`, `get_user_config` | ✅ |
+| `get_messages_controller()`: `getUser/getChat` (настоящие `TL_user/TL_channel/TL_chat`), `getInputPeer/User/Channel` | ✅ |
+| `com.exteragram.messenger.plugins.PluginsController` (`plugins`, `openPluginSettings`, `setPluginEnabled`…), `PluginSettingsActivity` через `presentFragment` | ✅ |
+| **Elyx** (`.elyx`/`.eaf`): refmap/metainfo, модули с пространством имён на плагин, `from elyx import assets, strings, settings`, локализация, bundled wheels | ✅ |
 | `ui.settings`: `Header`, `Divider`, `Switch`, `Selector`, `Input`, `EditText`, `Text` (+ вложенные страницы) | ✅ |
 | `ui.bulletin.BulletinHelper` → тосты | ✅ |
 | `ui.alert.AlertDialogBuilder` → диалог (заголовок, текст, список, кнопки) | ✅ |
 | `android_utils.run_on_ui_thread`, `log`, `copy_to_clipboard` | ✅ |
 | `markdown_utils.parse_markdown`, `extera_utils.text_formatting.parse_text` (HTML/Markdown) | ✅ |
-| Пункты меню: `MESSAGE_CONTEXT_MENU`, `CHAT_ACTION_MENU`, `PROFILE_ACTION_MENU` | ✅ |
-| Пункты меню `DRAWER_MENU`, `MAIN_MENU` | ⏳ |
-| `send_photo/document/video/audio`, медиа в `send_message` | ⏳ |
+| Пункты меню: `MESSAGE_CONTEXT_MENU`, `CHAT_ACTION_MENU`, `PROFILE_ACTION_MENU`, `DRAWER_MENU`, `MAIN_MENU` | ✅ |
 | Прочие контроллеры (`get_contacts_controller`, `get_messages_storage`…) | ⏳ (бросают `UnsupportedOnDesktop`) |
 | `hook_method` / `MethodHook` (Xposed), `find_class`, Android `View`/`Context`, `Custom`-настройки | ❌ Android-only |
 

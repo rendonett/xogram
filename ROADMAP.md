@@ -85,9 +85,9 @@ xogram/
       `ApiWrap::sendMessage`; C++ зовёт Python только для подписанных конструкторов
 - [x] TL-кодек на Python из `api.tl` (все типы, Java-имена, flags как в TLRPC)
 - [x] Проверено на живом клиенте: pre/post-хуки на реальных запросах и ответах сервера
-- [ ] Отправка медиа (`send_photo/document/...`)
-- [ ] Пункты `DRAWER_MENU` / `MAIN_MENU`
-- [ ] Хуки на `updates.getDifference` (сейчас — только `applyUpdates`)
+- [x] Отправка медиа (`send_photo/document/video/audio`, `send_message` с путём)
+- [x] Пункты `DRAWER_MENU` / `MAIN_MENU` + кнопка «Plugins» в боковом меню
+- [x] Хуки на `updates.getDifference` / `getChannelDifference`
 
 ## Этап 5 — Слой совместимости exteraGram ✅ (основа)
 
@@ -96,7 +96,8 @@ xogram/
       `org.telegram.messenger` (MessageObject и др.), `java.*`
 - [x] Android/Java-импорты подменяются заглушками → плагин грузится, ошибка только при использовании
 - [x] Тесты рантайма: `python3 -I tests/test_runtime.py`
-- [ ] Формат Elyx (`.elyx`/`.eaf`)
+- [x] Формат Elyx (`.elyx`/`.eaf`), установка по клику в чате с подтверждением
+- [x] `PluginsController`, `ui.dialogs`, `extera_utils.classes` и др. — все импорты из корпуса разрешаются
 - [ ] Остальные контроллеры (`get_contacts_controller` и т.д.) по мере надобности
 
 ## Этап 6 — Корпус плагинов и отчёт о совместимости ✅ (первая версия)
@@ -105,6 +106,7 @@ xogram/
 - [x] `scripts/compat-scan.py` → `docs/compat.md`: уровень 1 — 20 (5%), уровень 2 — 163 (42%),
       уровень 3 (Xposed) — 205 (52%)
 - [ ] Ручная проверка популярных плагинов уровня 1–2 в клиенте (на тестовом аккаунте)
+- [ ] `scripts/sandbox-load.py` — загрузка всего корпуса в bubblewrap (исполняет чужой код, запускать вручную)
 
 ## Этап 7 — Портирование плагинов уровня 3
 
