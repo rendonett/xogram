@@ -1,0 +1,29 @@
+__id__ = "hook_logger"
+__name__ = "Hook Logger"
+__description__ = "Logs hooked requests, responses and updates (debug helper)"
+__version__ = "1.0"
+
+from base_plugin import BasePlugin, HookResult
+
+
+class HookLogger(BasePlugin):
+    def on_plugin_load(self):
+        self.add_hook("TL_account_updateStatus")
+        self.add_hook("TL_messages_getDialogs")
+        self.add_hook("TL_update", match_substring=True)
+
+    def pre_request_hook(self, request_name, account, request):
+        self.log(f"pre {request_name} account={account}")
+        return HookResult()
+
+    def post_request_hook(self, request_name, account, response, error):
+        self.log(f"post {request_name} -> {type(response).__name__} error={error}")
+        return HookResult()
+
+    def on_updates_hook(self, container_name, account, updates):
+        self.log(f"updates {container_name}")
+        return HookResult()
+
+    def on_update_hook(self, update_name, account, update):
+        self.log(f"update {update_name}")
+        return HookResult()

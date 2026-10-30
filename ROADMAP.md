@@ -24,6 +24,7 @@ xogram/
 │   ├── install-deps.sh зависимости из pacman
 │   └── build.sh        tde2e + конфигурация + сборка клиента
 ├── client/             форк AyuGramDesktop (отдельный git-репозиторий, ветка xogram)
+├── tests/              тесты Python-рантайма и тестовые плагины
 ├── corpus/             плагины exteraGram из открытых репозиториев (только для анализа, в .gitignore)
 ├── plugins/            (этап 7) портированные/родные плагины xogram
 └── deps/, build/       артефакты сборки (в .gitignore)
@@ -65,84 +66,45 @@ xogram/
 - [x] `scripts/install-local.sh` — установка в `~/.local` без sudo (ярлык в меню, иконки, D-Bus)
 - [x] `packaging/arch/PKGBUILD` — системный пакет из уже собранного дерева (`makepkg -si`)
 
-## Этап 3 — Встроенный Python и загрузчик плагинов
+## Этап 3 — Встроенный Python и загрузчик плагинов ✅
 
-- [ ] CMake-опция `XOGRAM_PLUGINS` (ON по умолчанию), линковка с системным
-      CPython через `pybind11::embed`
-- [ ] Модуль `Telegram/SourceFiles/xogram/plugins/`:
-  - инициализация интерпретатора при старте, корректное завершение
-  - модель потоков: Python не блокирует UI-поток Qt; хуки, которые должны
-    отвечать синхронно (отправка сообщения, запросы), — с таймаутом и логом
-    «медленный плагин»
-  - изоляция ошибок: исключение в плагине → лог + отключение плагина, а не краш
-- [ ] Папка плагинов `~/.local/share/xogram/plugins/`, у каждого плагина свои
-      настройки (JSON) и свой `site-packages` для `__requirements__` (pip)
-- [ ] Парсинг метаданных **через AST без исполнения** (как в exteraGram):
-      `__id__`, `__name__`, `__description__`, `__author__`, `__version__`,
-      `__icon__`, `__app_version__`, `__sdk_version__`, `__requirements__`, `__min_version__`
-- [ ] UI: Настройки → Плагины (список, вкл/выкл, установка из файла / drag&drop
-      `.plugin` в чат-окно, удаление, просмотр лога, экран настроек плагина)
-- [ ] Предупреждение при установке: плагин — это произвольный код
+- [x] CPython 3.14 через `pybind11::embed`, GIL отпускается после старта (фоновые потоки плагинов работают)
+- [x] Python-часть: `client/Telegram/SourceFiles/xogram/python/` (ставится в `share/xogram/python`,
+      dev-сборка берёт её прямо из исходников)
+- [x] Загрузчик: метаданные через AST, изоляция ошибок (исключение → лог, плагин помечается как упавший),
+      `__requirements__` через pip в `xogram/site-packages`
+- [x] Данные в `<папка данных>/xogram/{plugins,settings}`, состояние вкл/выкл в `plugins.json`
+- [x] UI: Настройки → xogram → **Plugins** (список, вкл/выкл, настройки, удаление, установка из файла),
+      кнопка «Install» при открытии `.plugin` в чате
 
-## Этап 4 — Родной API xogram (C++ → Python)
+## Этап 4 — Родной API xogram (C++ → Python) ✅ (основа)
 
-Модуль `xogram` (pybind11), на котором потом строится совместимость.
-Точки перехвата в коде tdesktop:
+- [x] Модуль `_xogram`: лог, пути, главный поток, `send_request`, `send_text`, аккаунты, пиры,
+      тосты, диалоги, буфер обмена, пункты меню
+- [x] Хуки в `MTP::Instance::sendRequest` / `processCallback`, `Api::Updates::applyUpdates`,
+      `ApiWrap::sendMessage`; C++ зовёт Python только для подписанных конструкторов
+- [x] TL-кодек на Python из `api.tl` (все типы, Java-имена, flags как в TLRPC)
+- [x] Проверено на живом клиенте: pre/post-хуки на реальных запросах и ответах сервера
+- [ ] Отправка медиа (`send_photo/document/...`)
+- [ ] Пункты `DRAWER_MENU` / `MAIN_MENU`
+- [ ] Хуки на `updates.getDifference` (сейчас — только `applyUpdates`)
 
-| Событие | Где в tdesktop (ориентир) |
-|---|---|
-| Исходящий MTProto-запрос (pre) | `MTP::Instance` / `MTP::Sender` / `Main::Session::api().request` |
-| Ответ / ошибка (post) | обработчики `done`/`fail` там же |
-| Апдейты (одиночные и контейнеры) | `Api::Updates::feedUpdates` / `applyUpdates` |
-| Отправка сообщения | `Api::SendText` / `ApiWrap::sendMessage` |
-| Пункты меню | контекстное меню сообщения, главное (боковое) меню, меню чата (⋮), профиль |
-| UI-примитивы | `Ui::Toast`, `Ui::BoxContent` (диалоги), страницы настроек |
+## Этап 5 — Слой совместимости exteraGram ✅ (основа)
 
-- [ ] Сериализация TL-объектов ⇄ Python: **генерация из схемы** `api.tl`
-      (она есть в `client/Telegram/SourceFiles/mtproto/scheme/`), чтобы не писать
-      обёртки руками и автоматически подхватывать новые слои API
-- [ ] Мультиаккаунт: каждый хук получает индекс аккаунта
-- [ ] Хуки: `pre_request`, `post_request`, `on_update`, `on_updates`, `on_send_message`,
-      стратегии `DEFAULT / CANCEL / MODIFY / MODIFY_FINAL`, приоритеты
-- [ ] `send_request`, отправка текста/фото/файлов, редактирование сообщений
-- [ ] Настройки плагина: декларативное описание → Qt-виджеты
-- [ ] Пункты меню с контекстом (`account`, `dialog_id`, `message`, `user`, `chat`…)
+- [x] `base_plugin`, `client_utils`, `android_utils`, `hook_utils`, `file_utils`, `markdown_utils`,
+      `extera_utils.text_formatting`, `ui.settings`, `ui.bulletin`, `ui.alert`, `org.telegram.tgnet.TLRPC`,
+      `org.telegram.messenger` (MessageObject и др.), `java.*`
+- [x] Android/Java-импорты подменяются заглушками → плагин грузится, ошибка только при использовании
+- [x] Тесты рантайма: `python3 -I tests/test_runtime.py`
+- [ ] Формат Elyx (`.elyx`/`.eaf`)
+- [ ] Остальные контроллеры (`get_contacts_controller` и т.д.) по мере надобности
 
-## Этап 5 — Слой совместимости exteraGram (`compat/`)
+## Этап 6 — Корпус плагинов и отчёт о совместимости ✅ (первая версия)
 
-Python-пакет, который подкладывается в `sys.path` плагина и имитирует модули
-exteraGram SDK (ориентир — SDK 1.4.x, Python 3.11 на Android; у нас системный Python 3.14,
-это тоже нужно учитывать):
-
-| Модуль exteraGram | Что делаем |
-|---|---|
-| `base_plugin` | `BasePlugin`, `HookResult`, `HookStrategy`, `MenuItemData`, `MenuItemType`, `AppEvent`, `get/set_setting`, `self.logger` → наш API |
-| `client_utils` | `send_request`, `send_text/photo/document/video/audio`, `send_message`, `edit_message`, `run_on_queue`, `get_*_controller` (частично, прокси-объекты) |
-| `ui.settings` | `Header`, `Switch`, `Input`, `Selector`, `Text`, `Divider`… → Qt |
-| `ui.bulletin` (`BulletinHelper`) | → тосты tdesktop |
-| `ui.alert` (`AlertDialogBuilder`) | → `Ui::BoxContent` |
-| `android_utils` | `run_on_ui_thread`, `log`, буфер обмена; `OnClickListener` и т.п. — заглушки |
-| `file_utils` | директории плагина → XDG-пути |
-| `extera_utils.*` | форматирование текста, метаданные |
-| `org.telegram.tgnet.TLRPC` | `TLRPC.TL_*` с **Java-именами** классов и полей поверх наших TL-объектов (кодоген) |
-| `java.util.*` (`ArrayList` и др.) | минимальные Python-эмуляции |
-| `hook_utils`, `xposed`-хуки | **не поддерживаются** → понятная ошибка «плагин требует портирования» |
-
-- [ ] Эмуляция `SendMessagesHelper.SendMessageParams` для `on_send_message_hook`
-- [ ] Совместимые имена хуков запросов (`"TL_messages_sendMessage"` и т.п.)
-- [ ] Поддержка формата **Elyx** (`.elyx` / `.eaf` — zip с `refmap.yml`, `main.py`,
-      `metainfo.yml`, `assets/`, `strings/`) — после классических `.plugin`
-
-## Этап 6 — Корпус плагинов и отчёт о совместимости
-
-- [ ] Собрать популярные плагины exteraGram (каналы/каталоги плагинов) в `compat/corpus/`
-      (только для тестов, с указанием авторов/лицензий)
-- [ ] Статический анализатор `scripts/compat-scan.py`: по импортам и вызовам
-      (`find_class`, `hook_method`, `org.telegram.ui.*`, `android.*`) определяет уровень:
-  1. высокоуровневые хуки — должно работать как есть
-  2. Java-объекты TLRPC / контроллеры — работает через эмуляцию
-  3. Xposed/Android UI — требует портирования
-- [ ] Таблица `docs/compat.md`: плагин → уровень → статус
+- [x] Корпус из 5 открытых репозиториев в `corpus/` (388 уникальных плагинов)
+- [x] `scripts/compat-scan.py` → `docs/compat.md`: уровень 1 — 20 (5%), уровень 2 — 163 (42%),
+      уровень 3 (Xposed) — 205 (52%)
+- [ ] Ручная проверка популярных плагинов уровня 1–2 в клиенте (на тестовом аккаунте)
 
 ## Этап 7 — Портирование плагинов уровня 3
 
