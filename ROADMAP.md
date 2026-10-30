@@ -24,7 +24,7 @@ xogram/
 │   ├── install-deps.sh зависимости из pacman
 │   └── build.sh        tde2e + конфигурация + сборка клиента
 ├── client/             форк AyuGramDesktop (отдельный git-репозиторий, ветка xogram)
-├── compat/             (этап 5) Python-пакет совместимости с exteraGram
+├── corpus/             плагины exteraGram из открытых репозиториев (только для анализа, в .gitignore)
 ├── plugins/            (этап 7) портированные/родные плагины xogram
 └── deps/, build/       артефакты сборки (в .gitignore)
 ```
@@ -45,26 +45,25 @@ xogram/
       положить в `.env` (см. `docs/building.md`)
 - [ ] **Ты:** освободить место (нужно ~35–45 ГБ: исходники + build + ccache)
 
-## Этап 1 — Первая сборка «как есть»
-
-Цель: убедиться, что неизменённый AyuGram собирается и работает на твоей системе.
+## Этап 1 — Первая сборка «как есть» ✅
 
 - [x] `scripts/install-deps.sh`
 - [x] `scripts/build.sh` — первая сборка 30.10.2026, 30 мин
-- [ ] Запуск, логин **тестовым аккаунтом**, проверка на niri и KDE
-      (Wayland, трей, уведомления, звонки, демонстрация экрана)
-- [ ] Зафиксировать рабочую ревизию апстрима (тег) в `docs/building.md`
+- [x] Запуск, логин тестовым аккаунтом на niri: окно, трей, уведомления работают
+- [x] Ревизия апстрима зафиксирована в `docs/building.md`
+- [ ] (по возможности) KDE, звонки, демонстрация экрана
 
-## Этап 2 — Ребрендинг в xogram
+## Этап 2 — Ребрендинг в xogram ✅
 
-- [ ] Ветка `xogram` в `client/`, remote `upstream` → AyuGram
-- [ ] Имя бинаря, `.desktop`, app-id (`org.xogram.desktop` или подобное), иконки
-- [ ] **Отдельная папка данных** (`~/.local/share/xogram`), чтобы не конфликтовать
-      с установленным Telegram/AyuGram
-- [ ] Окно «О программе», версия `xogram X.Y (based on AyuGram A.B / tdesktop C.D)`
-- [ ] Отключить автообновление AyuGram (`DESKTOP_APP_DISABLE_AUTOUPDATE`), убрать
-      их ссылки/каналы где нужно
-- [ ] `PKGBUILD` (`xogram-git`) для локальной установки через `makepkg -si`
+- [x] Ветка `xogram` в `client/`, remote `upstream` → AyuGram
+- [x] Бинарь `xogram`, app-id `org.xogram.desktop`, `.desktop`/D-Bus/metainfo, иконка xo
+      (иконка AyuGram оставлена как альтернативная в выборе иконок)
+- [x] Отдельная папка данных `~/.local/share/xogram`
+- [x] «О программе»: xogram + ссылка «Based on AyuGram Desktop»; строки интерфейса,
+      где фигурирует название приложения (модуль `xogram/xogram_branding.*`)
+- [x] Автообновление выключено, кнопка канала AyuGram убрана из «О программе»
+- [x] `scripts/install-local.sh` — установка в `~/.local` без sudo (ярлык в меню, иконки, D-Bus)
+- [x] `packaging/arch/PKGBUILD` — системный пакет из уже собранного дерева (`makepkg -si`)
 
 ## Этап 3 — Встроенный Python и загрузчик плагинов
 

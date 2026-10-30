@@ -31,8 +31,17 @@ BUILD_TYPE=Debug ./scripts/build.sh
 Первая сборка заняла **30 минут** на 12 ядрах (`-j8`, пик RAM 12 ГБ), `build/` ≈ 6 ГБ. Повторные сборки с ccache идут быстрее
 (пересобирается только изменённое).
 
-Готовое приложение ставится в `dist/` (`dist/bin/AyuGram`, на этапе 2 переименуем
-в `xogram`). Оно не зависит от `build/`.
+Готовое приложение ставится в `dist/` (`dist/bin/xogram`). Оно не зависит от `build/`.
+
+## Установка
+
+```sh
+./scripts/install-local.sh              # в ~/.local: ярлык в меню, команда xogram (без sudo)
+./scripts/install-local.sh --uninstall
+# или системный пакет:
+cd packaging/arch && makepkg -si
+```
+Данные по умолчанию: `~/.local/share/xogram`.
 
 ## Освободить место после сборки
 
@@ -42,10 +51,9 @@ BUILD_TYPE=Debug ./scripts/build.sh
 ```
 `dist/` и логи (переезжают в `dist/logs/`) не удаляются.
 
-Запускай с отдельной папкой данных, чтобы не задеть установленный Telegram/AyuGram
-(до этапа 2 у клиента ещё общие с AyuGram пути):
+Тестовый профиль в отдельной папке:
 ```sh
-./dist/bin/AyuGram -workdir ~/.local/share/xogram-dev
+xogram -workdir ~/.local/share/xogram-dev
 ```
 
 ## Если что-то упало

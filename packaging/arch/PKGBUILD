@@ -1,0 +1,38 @@
+# Системный пакет из уже собранного дерева (сначала ./scripts/build.sh):
+#   cd packaging/arch && makepkg -si
+# Пересборки здесь нет — пакуется build/client в /usr.
+
+_root="$(realpath "$startdir/../..")"
+
+pkgname=xogram
+pkgver=7.2.9.r27113.gb32f54405f
+pkgrel=1
+pkgdesc="Telegram client with exteraGram-compatible plugins, based on AyuGram Desktop"
+arch=('x86_64')
+url="https://github.com/AyuGram/AyuGramDesktop"
+license=('GPL-3.0-or-later WITH OpenSSL-exception')
+depends=(
+  abseil-cpp ada cmark-gfm ffmpeg glib2 hunspell kcoreaddons libavif libfido2
+  libheif libjpeg-turbo libjxl libpipewire libsrtp libvpx libxcb libxcomposite
+  libxdamage libxext libxfixes libxkbcommon libxrandr libxtst lz4 minizip openal
+  openh264 openssl opus pipewire qt6-base qt6-declarative qt6-imageformats
+  qt6-svg qt6-wayland rnnoise tlottie xxhash libtg_owt python
+)
+makedepends=(cmake git)
+optdepends=('xdg-desktop-portal: desktop integration')
+options=(!strip !debug)
+
+pkgver() {
+  cd "$_root/client"
+  printf "%s.r%s.g%s" \
+    "$(git describe --tags --abbrev=0 | sed 's/^v//')" \
+    "$(git rev-list --count HEAD)" \
+    "$(git rev-parse --short HEAD)"
+}
+
+package() {
+  [[ -f "$_root/build/client/build.ninja" ]] || { error "Сначала ./scripts/build.sh"; return 1; }
+  DESTDIR="$pkgdir" cmake --install "$_root/build/client" --prefix /usr --strip
+  sed -i 's|^Exec=.*|Exec=/usr/bin/xogram|' \
+    "$pkgdir/usr/share/dbus-1/services/org.xogram.desktop.service"
+}
