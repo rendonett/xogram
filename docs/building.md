@@ -68,5 +68,5 @@ xogram -workdir ~/.local/share/xogram-dev
 
 | Что | Значение |
 |---|---|
-| AyuGramDesktop | ветка `dev`, `v7.2.9-2-g0f2a31bb42` |
+| Основа | AyuGramDesktop `v7.2.9-2-g0f2a31bb42` = tdesktop 7.2.9 + AyuGram (их обновления больше не отслеживаем) |
 | tdlib (tde2e) | `51743dfd01dff6179e2d8f7095729caa4e2222e9` |
