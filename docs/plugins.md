@@ -1,0 +1,74 @@
+# Плагины в xogram
+
+xogram запускает плагины exteraGram (`.plugin`, Python) через встроенный CPython
+(системный Python, сейчас 3.14). Слой совместимости имитирует модули exteraGram SDK
+(ориентир — SDK 1.4.5), поэтому многие плагины ставятся как есть.
+
+## Как поставить
+
+- Нажми на `.plugin`-файл в любом чате → «Install».
+- Или: Настройки → xogram → **Plugins** → «Install from file».
+- Файлы лежат в `<папка данных>/xogram/plugins/`, настройки плагинов — в
+  `<папка данных>/xogram/settings/<id>.json`, `__requirements__` ставятся через pip
+  в `<папка данных>/xogram/site-packages/`.
+
+Плагин — это произвольный код с полным доступом к аккаунту. Ставь только то, чему доверяешь.
+
+## Что поддерживается
+
+| exteraGram API | Статус |
+|---|---|
+| Метаданные `__id__`, `__name__`, `__description__`, `__author__`, `__version__`, `__requirements__`… (читаются через AST) | ✅ |
+| `BasePlugin`: `on_plugin_load/unload`, `on_app_event`, `get/set_setting`, `export/import_settings`, `self.logger`, `self.client()` | ✅ |
+| `add_hook` + `pre_request_hook` / `post_request_hook` (любые TL-методы) | ✅ |
+| `on_update_hook` / `on_updates_hook` (`TL_updates`, `TL_updatesCombined`, `TL_updateShort`; `updateShortMessage` приходит как `TL_updateNewMessage`) | ✅ |
+| `add_on_send_message_hook` / `on_send_message_hook` (текстовые сообщения: `message`, `entities`, `notify`, `scheduleDate`, `replyToMsg`) | ✅ |
+| `HookStrategy.DEFAULT / CANCEL / MODIFY / MODIFY_FINAL`, приоритеты | ✅ |
+| `org.telegram.tgnet.TLRPC.*` — все конструкторы/методы из `api.tl` клиента, Java-имена классов и полей, `ArrayList` | ✅ |
+| `client_utils.send_request`, `send_text`, `send_message` (текст), `edit_message` (текст), `run_on_queue`, `get_user_config`, `get_messages_controller().getUser/getChat` | ✅ |
+| `ui.settings`: `Header`, `Divider`, `Switch`, `Selector`, `Input`, `EditText`, `Text` (+ вложенные страницы) | ✅ |
+| `ui.bulletin.BulletinHelper` → тосты | ✅ |
+| `ui.alert.AlertDialogBuilder` → диалог (заголовок, текст, список, кнопки) | ✅ |
+| `android_utils.run_on_ui_thread`, `log`, `copy_to_clipboard` | ✅ |
+| `markdown_utils.parse_markdown`, `extera_utils.text_formatting.parse_text` (HTML/Markdown) | ✅ |
+| Пункты меню: `MESSAGE_CONTEXT_MENU`, `CHAT_ACTION_MENU`, `PROFILE_ACTION_MENU` | ✅ |
+| Пункты меню `DRAWER_MENU`, `MAIN_MENU` | ⏳ |
+| `send_photo/document/video/audio`, медиа в `send_message` | ⏳ |
+| Прочие контроллеры (`get_contacts_controller`, `get_messages_storage`…) | ⏳ (бросают `UnsupportedOnDesktop`) |
+| `hook_method` / `MethodHook` (Xposed), `find_class`, Android `View`/`Context`, `Custom`-настройки | ❌ Android-only |
+
+Импорты `android.*`, `org.telegram.ui.*`, `java.*` и т.п. **не ломают загрузку**: модули
+подменяются заглушками, и ошибка `UnsupportedOnDesktop` возникает только при реальном
+использовании Android-класса. Остальная часть плагина продолжает работать.
+
+## Совместимость с реальными плагинами
+
+`python3 -I scripts/compat-scan.py corpus > docs/compat.md` — статический отчёт по
+корпусу из открытых репозиториев (код не запускается). См. [compat.md](compat.md).
+
+## Как портировать плагин
+
+Обычно Android-часть — это UI (кнопки, View) или Xposed-хук метода клиента. На десктопе:
+
+1. Xposed-хук на отправку/получение → замени на `add_hook("TL_...")` + `pre/post_request_hook`
+   или `on_update_hook`: они работают с сырыми TL-объектами на любой платформе.
+2. Кнопки в интерфейсе → `add_menu_item(MenuItemData(...))`.
+3. Диалоги/вью → `AlertDialogBuilder` и `ui.settings`.
+4. Проверка платформы: `import xogram_runtime` есть только в xogram:
+
+```python
+try:
+    import xogram_runtime  # noqa: F401
+    ON_XOGRAM = True
+except ImportError:
+    ON_XOGRAM = False
+```
+
+## Для разработки
+
+- `XOGRAM_PYTHON_DIR=/path/to/client/Telegram/SourceFiles/xogram/python` — брать
+  Python-часть из исходников (правки без пересборки C++, нужен только перезапуск).
+  Сборка из `build/client` делает это автоматически.
+- `XOGRAM_NO_PLUGINS=1` — запустить клиент без плагинов.
+- Логи плагинов — в `log.txt` в папке данных (`Plugin [level] tag: ...`).
+- Тесты рантайма без клиента: `python3 -I tests/test_runtime.py`.

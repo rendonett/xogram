@@ -82,8 +82,11 @@ cmake -S "$CLIENT" -B "$BUILD/client" -G Ninja -Wno-dev \
   -DTDESKTOP_API_ID="$XOGRAM_API_ID" \
   -DTDESKTOP_API_HASH="$XOGRAM_API_HASH" \
   -DDESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
   -Dtde2e_DIR="$TD_INSTALL/lib/cmake/tde2e" \
   "${extra[@]}"
+
+ln -sfn "$BUILD/client/compile_commands.json" "$CLIENT/compile_commands.json"
 
 echo "== build"
 cmake --build "$BUILD/client" -j "$JOBS"
