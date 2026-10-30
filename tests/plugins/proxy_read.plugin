@@ -1,0 +1,16 @@
+__id__ = "proxy_read_test"
+__name__ = "Proxy Read Test"
+__version__ = "1.0"
+
+from base_plugin import BasePlugin
+from client_utils import run_on_queue
+from org.telegram.messenger import SharedConfig
+
+
+class ProxyRead(BasePlugin):
+    def on_plugin_load(self):
+        run_on_queue(self.probe)
+
+    def probe(self):
+        self.log(f"proxy enabled={SharedConfig.proxyEnabled} "
+                 f"current={SharedConfig.currentProxy!r} count={len(SharedConfig.proxyList)}")

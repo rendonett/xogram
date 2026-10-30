@@ -215,6 +215,18 @@ center.postNotificationName(NotificationCenter.myCustomEvent, "x")
 center.removeObserver(watcher, NotificationCenter.didReceiveNewMessages)
 assert NotificationCenter.myCustomEvent == NotificationCenter.myCustomEvent
 
+# --- SharedConfig proxies --------------------------------------------------------------
+from org.telegram.messenger import SharedConfig  # noqa: E402
+from java import jclass  # noqa: E402
+PI = jclass("org.telegram.messenger.SharedConfig$ProxyInfo")
+p1 = SharedConfig.addProxy(PI("127.0.0.1", 1080, "", "", ""))
+assert SharedConfig.proxyList[0] == p1 and not SharedConfig.proxyEnabled
+SharedConfig.currentProxy = p1
+SharedConfig.proxyEnabled = True
+assert SharedConfig.proxyEnabled and SharedConfig.currentProxy == p1
+SharedConfig.deleteProxy(p1)
+assert len(SharedConfig.proxyList) == 0
+
 # --- disable / uninstall ---------------------------------------------------------------
 assert host.set_enabled("ghost_test", False)
 assert host.pre_request(0, 4, typing.serialize()) is None
