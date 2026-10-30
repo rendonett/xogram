@@ -121,7 +121,6 @@ assert not any(m.startswith("ElyxPlugins.elyx_hello") for m in sys.modules)
 assert "helpers" not in sys.modules
 
 # --- logs, reload, dev mode -----------------------------------------------------------
-from android_utils import log as plugin_log_fn  # noqa: E402
 ghost.log("hello from ghost")
 assert any("hello from ghost" in line for line in host.plugin_log("ghost_test")), host.plugin_log("ghost_test")
 assert host.reload("hello_test") and host.manager.instance("hello_test") is not None
