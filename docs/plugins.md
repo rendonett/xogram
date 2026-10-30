@@ -39,7 +39,7 @@ xogram запускает плагины exteraGram (`.plugin`, Python) чере
 | `NotificationCenter`: `addObserver/removeObserver`, `postNotificationName` между плагинами, событие `didReceiveNewMessages` | ✅ |
 | `SharedConfig` прокси (`addProxy`, `deleteProxy`, `proxyList`, `currentProxy`, `proxyEnabled`), `SharedConfig$ProxyInfo`, `ConnectionsManager.setProxySettings` → настоящие настройки прокси клиента | ✅ |
 | `FileLoader`: `loadFile`, `getPathToAttach`, `getPathToMessage`, `getAttachFileName` + события `fileLoaded`/`fileLoadFailed` (скачивание через клиент, голосовые и прочие кэш-файлы выгружаются в `xogram/cache/media`) | ✅ |
-| `MessagesController`: `openByUserName`, `deleteMessages`; `putUsers/putChats`, `getUserFull` — заглушки | ✅ |
+| `MessagesController`: `getDialogs/getAllDialogs/getDialog` (`TL_dialog` с `.id`), `getUserFull/getChatFull` (about, счётчики), `isDialogMuted`, `openByUserName`, `deleteMessages` | ✅ |
 | Прочие контроллеры (`get_contacts_controller`, `get_messages_storage`…) | ⏳ (бросают `UnsupportedOnDesktop`) |
 | Плагины-библиотеки: `import <id другого плагина>` (как `import zwylib`); библиотеки грузятся первыми | ✅ |
 | Библиотеки, встроенные в exteraGram (`requests`, `bs4`, `lxml`, `packaging`, `PIL`, `yaml`, `debugpy`), ставятся автоматически, если их нет в системе; `audioop` → `audioop-lts` (удалён в Python 3.13) | ✅ |

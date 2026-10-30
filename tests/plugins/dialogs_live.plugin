@@ -1,0 +1,24 @@
+__id__ = "dialogs_live_test"
+__name__ = "Dialogs Live Test"
+__version__ = "1.0"
+
+from base_plugin import BasePlugin
+from client_utils import get_messages_controller, get_user_config, run_on_queue
+
+
+class DialogsLive(BasePlugin):
+    def on_plugin_load(self):
+        run_on_queue(self.probe, delay_ms=5000)
+
+    def probe(self):
+        mc = get_messages_controller(0)
+        dialogs = mc.getAllDialogs()
+        kinds = {}
+        for d in dialogs:
+            kinds[type(d.peer).__name__] = kinds.get(type(d.peer).__name__, 0) + 1
+        muted = sum(1 for d in dialogs[:20] if mc.isDialogMuted(d.id))
+        me = get_user_config(0).getCurrentUser()
+        full = mc.getUserFull(me.id) if me else None
+        self.log(f"dialogs={len(dialogs)} kinds={kinds} pinned={sum(1 for d in dialogs if d.pinned)} "
+                 f"unread_dialogs={sum(1 for d in dialogs if d.unread_count)} muted_in_first20={muted} "
+                 f"self_full={type(full).__name__}")
