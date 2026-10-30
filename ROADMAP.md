@@ -141,10 +141,8 @@ xogram/
 ## Поддержка апстрима
 
 ```sh
-cd client
-git fetch upstream
-git merge upstream/dev        # или rebase на новый тег AyuGram
-git submodule update --init --recursive
+./scripts/update-upstream.sh          # merge upstream/dev (или ./scripts/update-upstream.sh v7.3.0)
+./scripts/build.sh
 ```
 Мерджить регулярно (раз в релиз AyuGram), иначе конфликты копятся.
 
