@@ -154,6 +154,26 @@ ghost.slow = lambda: _t.sleep(0.2)
 host.manager.call_plugin("ghost_test", "slow")
 assert any("took" in line for line in host.plugin_log("ghost_test"))
 
+# --- xogram incoming message hook (plugins/anti_spoiler.plugin) ------------------------
+assert host.install(os.path.join(HERE, "..", "plugins", "anti_spoiler.plugin"))["ok"]
+assert TL["TL_messages_getHistory"].constructor in fake.hooks_state["requests"]
+spoiled = TL["TL_message"](id=7, peer_id=TL["TL_peerUser"](user_id=3), message="boo", date=1,
+                           entities=tl.ArrayList([TL["TL_messageEntitySpoiler"](offset=0, length=3),
+                                                  TL["TL_messageEntityBold"](offset=0, length=1)]))
+history_req = TL["TL_messages_getHistory"](peer=TL["TL_inputPeerSelf"](), offset_id=0, offset_date=0,
+                                          add_offset=0, limit=10, max_id=0, min_id=0, hash=0)
+assert host.pre_request(0, 77, history_req.serialize()) is None
+reply = TL["TL_messages_messages"](messages=tl.ArrayList([spoiled]), topics=tl.ArrayList(),
+                                   chats=tl.ArrayList(), users=tl.ArrayList())
+fixed = schema().parse(host.post_request(0, 77, reply.serialize(), 0, ""))
+assert [type(e).__name__ for e in fixed.messages[0].entities] == ["TL_messageEntityBold"], fixed
+live = TL["TL_updates"](updates=tl.ArrayList([TL["TL_updateEditMessage"](message=spoiled, pts=1, pts_count=1)]),
+                        users=tl.ArrayList(), chats=tl.ArrayList(), date=1, seq=0)
+fixed = schema().parse(host.updates(0, live.serialize()))
+assert [type(e).__name__ for e in fixed.updates[0].message.entities] == ["TL_messageEntityBold"]
+host.uninstall("xogram_anti_spoiler")
+assert TL["TL_messages_getHistory"].constructor not in fake.hooks_state["requests"]
+
 # --- disable / uninstall ---------------------------------------------------------------
 assert host.set_enabled("ghost_test", False)
 assert host.pre_request(0, 4, typing.serialize()) is None

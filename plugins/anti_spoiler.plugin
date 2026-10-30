@@ -1,0 +1,41 @@
+__id__ = "xogram_anti_spoiler"
+__name__ = "Anti-Spoiler"
+__description__ = "Shows spoilers right away: removes spoiler formatting from text and the blur from media. xogram-only (uses on_incoming_message_hook)."
+__author__ = "xogram"
+__version__ = "1.0"
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Header, Switch
+
+SPOILER_ENTITY = "TL_messageEntitySpoiler"
+
+
+class AntiSpoiler(BasePlugin):
+    def on_plugin_load(self):
+        if not hasattr(self, "add_incoming_message_hook"):
+            self.log("needs xogram (on_incoming_message_hook)")
+            return
+        self.add_incoming_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Anti-Spoiler"),
+            Switch(key="text", text="Reveal text spoilers", default=True),
+            Switch(key="media", text="Reveal media spoilers", default=True),
+        ]
+
+    def on_incoming_message_hook(self, account, message):
+        changed = False
+        entities = getattr(message, "entities", None)
+        if self.get_setting("text", True) and entities:
+            kept = [e for e in entities if type(e).__name__ != SPOILER_ENTITY]
+            if len(kept) != len(entities):
+                message.entities = kept
+                changed = True
+        media = getattr(message, "media", None)
+        if self.get_setting("media", True) and getattr(media, "spoiler", False):
+            media.spoiler = False
+            changed = True
+        if not changed:
+            return HookResult()
+        return HookResult(strategy=HookStrategy.MODIFY, message=message)

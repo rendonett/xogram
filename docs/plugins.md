@@ -42,6 +42,22 @@ xogram запускает плагины exteraGram (`.plugin`, Python) чере
 подменяются заглушками, и ошибка `UnsupportedOnDesktop` возникает только при реальном
 использовании Android-класса. Остальная часть плагина продолжает работать.
 
+## Расширения xogram
+
+Возможности, которых нет в exteraGram (проверяй `hasattr(self, "add_incoming_message_hook")`,
+чтобы плагин оставался совместимым):
+
+| API | Что делает |
+|---|---|
+| `self.add_incoming_message_hook(priority=0)` + `on_incoming_message_hook(account, message)` | Каждое входящее сообщение (`TLRPC.Message`) из любого источника: новые и отредактированные, история чата, поиск, `getDifference`. `HookResult(strategy=MODIFY, message=...)` — изменить, `CANCEL` — скрыть. |
+| `self.remove_incoming_message_hook()` | Отписаться |
+
+Пример — [`plugins/anti_spoiler.plugin`](../plugins/anti_spoiler.plugin).
+
+Надёжность: если клиент завис или упал во время загрузки плагина, при следующем запуске
+этот плагин автоматически выключается. Хуки дольше 150 мс на UI-потоке пишут предупреждение
+в лог плагина (Plugins → плагин → Show log).
+
 ## Совместимость с реальными плагинами
 
 `python3 -I scripts/compat-scan.py corpus > docs/compat.md` — статический отчёт по
