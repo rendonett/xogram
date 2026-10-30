@@ -75,6 +75,17 @@ mod = schema().parse(host.updates(0, container.serialize()))
 assert len(mod.updates) == 2 and mod.updates[0].message.message == "x [seen]"
 assert ghost.seen[-1][1] == -9
 
+# getDifference results go through the same update hooks
+def m(i, text):
+    return TL["TL_message"](id=i, peer_id=TL["TL_peerUser"](user_id=3), message=text, date=1)
+state = TL["TL_updates_state"](pts=1, qts=0, date=1, seq=0, unread_count=0)
+diff = TL["TL_updates_difference"](
+    new_messages=tl.ArrayList([m(1, "hello"), m(2, "a secret")]),
+    new_encrypted_messages=tl.ArrayList(), other_updates=tl.ArrayList(),
+    chats=tl.ArrayList(), users=tl.ArrayList(), state=state)
+out = schema().parse(host.difference(0, diff.serialize()))
+assert [x.message for x in out.new_messages] == ["hello [seen]"], out.new_messages
+
 # --- Android-only things fail softly -------------------------------------------------
 from xogram_runtime.java_compat import UnsupportedOnDesktop  # noqa: E402
 try:
