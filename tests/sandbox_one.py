@@ -17,6 +17,7 @@ from xogram_runtime import host, native  # noqa: E402
 errors = []
 native.impl.log = lambda level, tag, msg: errors.append(msg) if level == "error" else None
 host.start()
+host.load_plugins()
 result = host.install(sys.argv[1])
 plugin = result.get("plugin") or {}
 settings_ok = None

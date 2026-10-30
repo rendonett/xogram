@@ -1,0 +1,44 @@
+__id__ = "fileloader_live_test"
+__name__ = "FileLoader Live Test"
+__version__ = "1.0"
+
+from base_plugin import BasePlugin
+from client_utils import NotificationCenterDelegate, get_file_loader, get_notification_center, send_request
+from org.telegram.messenger import MessageObject, NotificationCenter
+from org.telegram.tgnet import TLRPC
+
+
+class Watcher(NotificationCenterDelegate):
+    def __init__(self, plugin):
+        self.plugin = plugin
+
+    def didReceivedNotification(self, id, account, args):
+        name = "fileLoaded" if id == NotificationCenter.fileLoaded else "fileLoadFailed"
+        f = args[1] if len(args) > 1 and hasattr(args[1], "length") else None
+        self.plugin.log(f"{name}: {args[0]} size={f.length() if f else '-'}")
+
+
+class FileLoaderLive(BasePlugin):
+    def on_plugin_load(self):
+        self.watcher = Watcher(self)
+        center = get_notification_center(0)
+        center.addObserver(self.watcher, NotificationCenter.fileLoaded)
+        center.addObserver(self.watcher, NotificationCenter.fileLoadFailed)
+        req = TLRPC.TL_messages_searchGlobal()
+        req.q = ""
+        req.filter = TLRPC.TL_inputMessagesFilterDocument()
+        req.offset_peer = TLRPC.TL_inputPeerEmpty()
+        req.limit = 100
+        send_request(req, self.on_history, account=0)
+
+    def on_history(self, response, error):
+        if error:
+            self.log(f"history error {error}")
+            return
+        for message in response.messages:
+            document = getattr(getattr(message, "media", None), "document", None)
+            if type(document).__name__ == "TL_document" and document.size < 5 * 1024 * 1024:
+                self.log(f"loading doc {document.id} ({document.size} bytes, {document.mime_type})")
+                get_file_loader(0).loadFile(document, MessageObject(0, message), 1, 0)
+                return
+        self.log(f"no documents among {len(response.messages)} saved messages")

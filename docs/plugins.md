@@ -25,6 +25,7 @@ xogram запускает плагины exteraGram (`.plugin`, Python) чере
 | `add_on_send_message_hook` / `on_send_message_hook` (текстовые сообщения: `message`, `entities`, `notify`, `scheduleDate`, `replyToMsg`) | ✅ |
 | `HookStrategy.DEFAULT / CANCEL / MODIFY / MODIFY_FINAL`, приоритеты | ✅ |
 | `org.telegram.tgnet.TLRPC.*` — все конструкторы/методы из `api.tl` клиента, Java-имена классов и полей, `ArrayList` | ✅ |
+| Плагины загружаются после старта аккаунтов (можно слать запросы прямо в `on_plugin_load`); без сессии `send_request` вызывает callback с ошибкой `NO_SESSION` | ✅ |
 | `client_utils.send_request`, `send_text`, `send_message`, `send_photo/document/video/audio`, `edit_message` (текст), `run_on_queue`, `get_user_config` | ✅ |
 | `get_messages_controller()`: `getUser/getChat` (настоящие `TL_user/TL_channel/TL_chat`), `getInputPeer/User/Channel` | ✅ |
 | `com.exteragram.messenger.plugins.PluginsController` (`plugins`, `openPluginSettings`, `setPluginEnabled`…), `PluginSettingsActivity` через `presentFragment` | ✅ |
@@ -37,6 +38,8 @@ xogram запускает плагины exteraGram (`.plugin`, Python) чере
 | Пункты меню: `MESSAGE_CONTEXT_MENU`, `CHAT_ACTION_MENU`, `PROFILE_ACTION_MENU`, `DRAWER_MENU`, `MAIN_MENU` | ✅ |
 | `NotificationCenter`: `addObserver/removeObserver`, `postNotificationName` между плагинами, событие `didReceiveNewMessages` | ✅ |
 | `SharedConfig` прокси (`addProxy`, `deleteProxy`, `proxyList`, `currentProxy`, `proxyEnabled`), `SharedConfig$ProxyInfo`, `ConnectionsManager.setProxySettings` → настоящие настройки прокси клиента | ✅ |
+| `FileLoader`: `loadFile`, `getPathToAttach`, `getPathToMessage`, `getAttachFileName` + события `fileLoaded`/`fileLoadFailed` (скачивание через клиент, голосовые и прочие кэш-файлы выгружаются в `xogram/cache/media`) | ✅ |
+| `MessagesController`: `openByUserName`, `deleteMessages`; `putUsers/putChats`, `getUserFull` — заглушки | ✅ |
 | Прочие контроллеры (`get_contacts_controller`, `get_messages_storage`…) | ⏳ (бросают `UnsupportedOnDesktop`) |
 | Плагины-библиотеки: `import <id другого плагина>` (как `import zwylib`); библиотеки грузятся первыми | ✅ |
 | Библиотеки, встроенные в exteraGram (`requests`, `bs4`, `lxml`, `packaging`, `PIL`, `yaml`, `debugpy`), ставятся автоматически, если их нет в системе; `audioop` → `audioop-lts` (удалён в Python 3.13) | ✅ |

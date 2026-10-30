@@ -15,6 +15,7 @@ fake = native.impl
 plugins_dir = fake.paths()["plugins"]
 os.makedirs(plugins_dir, exist_ok=True)
 assert host.start(), "runtime start failed"
+host.load_plugins()
 TL = schema().by_name
 
 
@@ -226,6 +227,32 @@ SharedConfig.proxyEnabled = True
 assert SharedConfig.proxyEnabled and SharedConfig.currentProxy == p1
 SharedConfig.deleteProxy(p1)
 assert len(SharedConfig.proxyList) == 0
+
+# --- FileLoader ----------------------------------------------------------------------------
+from org.telegram.messenger import FileLoader, MessageObject  # noqa: E402
+from client_utils import get_file_loader  # noqa: E402
+doc = TL["TL_document"](id=99, access_hash=1, file_reference=b"", date=1, mime_type="audio/ogg", size=10,
+                        dc_id=2, attributes=tl.ArrayList([TL["TL_documentAttributeFilename"](file_name="v.ogg")]))
+media_msg = TL["TL_message"](id=3, peer_id=TL["TL_peerUser"](user_id=5), message="", date=1,
+                            media=TL["TL_messageMediaDocument"](document=doc))
+mo = MessageObject(0, media_msg)
+loader = get_file_loader(0)
+assert FileLoader.getAttachFileName(mo) == "doc_99.ogg"
+assert not loader.getPathToMessage(mo).exists()
+loader.loadFile(doc, mo, FileLoader.PRIORITY_HIGH, 0)
+assert fake.loads[-1] == (0, 99, 5, 3), fake.loads
+loaded = []
+
+
+class FileWatcher(NotificationCenterDelegate):
+    def didReceivedNotification(self, id, account, args):
+        loaded.append((id, args[0], args[1].getName()))
+
+
+fw = FileWatcher()
+get_notification_center(0).addObserver(fw, NotificationCenter.fileLoaded)
+host.file_loaded(0, 99, "/tmp/doc_99.ogg")
+assert loaded == [(NotificationCenter.fileLoaded, "doc_99.ogg", "doc_99.ogg")], loaded
 
 # --- disable / uninstall ---------------------------------------------------------------
 assert host.set_enabled("ghost_test", False)
