@@ -95,6 +95,20 @@ assert h["message"] == "Hi t\nq", h
 assert [type(e).__name__ for e in h["entities"]] == ["TL_messageEntityBold", "TL_messageEntityTextUrl", "TL_messageEntityBlockquote"]
 assert h["entities"][2].collapsed
 
+# --- Elyx archive ---------------------------------------------------------------------
+info = host.inspect(os.path.join(HERE, "elyx_hello.elyx"))
+assert info["id"] == "elyx_hello" and info["kind"] == "elyx", info
+r = host.install(os.path.join(HERE, "elyx_hello.elyx"))
+assert r["ok"], r
+assert r["plugin"]["description"] == "Elyx test plugin", r["plugin"]
+out = host.send_message(0, {"peer": 5, "message": ".elyx"})
+assert out["message"] == "HI FROM ELYX!!!42", out
+assert host.manager.instance("elyx_hello").get_setting("count") == 1
+host.uninstall("elyx_hello")
+assert not os.path.exists(os.path.join(plugins_dir, "elyx_hello"))
+assert not any(m.startswith("ElyxPlugins.elyx_hello") for m in sys.modules)
+assert "helpers" not in sys.modules
+
 # --- disable / uninstall ---------------------------------------------------------------
 assert host.set_enabled("ghost_test", False)
 assert host.pre_request(0, 4, typing.serialize()) is None

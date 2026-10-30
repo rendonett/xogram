@@ -1,0 +1,2 @@
+plugin_description: Elyx test plugin
+greeting: "Hi from {name}!"

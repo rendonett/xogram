@@ -1,0 +1,6 @@
+id: elyx_hello
+name: Elyx Hello
+description: "{plugin_description}"
+author: "@xogram"
+version: "1.0.0"
+sdk_version: ">=1.4.5.3"
