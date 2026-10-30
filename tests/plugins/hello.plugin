@@ -1,0 +1,27 @@
+__id__ = "hello_test"
+__name__ = "Hello Test"
+__description__ = "Replaces .hello with a greeting"
+__author__ = "@xogram"
+__version__ = "1.0"
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Header, Input, Switch
+
+
+class HelloPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Greeting"),
+            Input(key="template", text="Template", default="Hello, {name}!"),
+            Switch(key="bold", text="Bold", default=False),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not isinstance(params.message, str) or not params.message.startswith(".hello"):
+            return HookResult()
+        name = params.message[6:].strip() or "world"
+        params.message = self.get_setting("template", "Hello, {name}!").format(name=name)
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

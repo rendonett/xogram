@@ -1,0 +1,34 @@
+__id__ = "ghost_test"
+__name__ = "Ghost Test"
+__version__ = "1.0"
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from android_utils import log
+from org.telegram.tgnet import TLRPC
+from android.widget import TextView  # Android-only import must not break loading
+
+
+class Ghost(BasePlugin):
+    def on_plugin_load(self):
+        self.add_hook("TL_messages_setTyping")
+        self.add_hook("TL_account_updateStatus")
+        self.add_hook("TL_updateNewMessage")
+        self.seen = []
+
+    def pre_request_hook(self, request_name, account, request):
+        if request_name == "TL_messages_setTyping":
+            return HookResult(strategy=HookStrategy.CANCEL)
+        if request_name == "TL_account_updateStatus":
+            request.offline = True
+            return HookResult(strategy=HookStrategy.MODIFY, request=request)
+        return HookResult()
+
+    def on_update_hook(self, update_name, account, update):
+        self.seen.append((update_name, update.message.dialog_id, update.message.message))
+        if "secret" in update.message.message:
+            return HookResult(strategy=HookStrategy.CANCEL)
+        update.message.message += " [seen]"
+        return HookResult(strategy=HookStrategy.MODIFY, update=update)
+
+    def ui_only(self):
+        return TextView(None)

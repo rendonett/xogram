@@ -1,0 +1,108 @@
+"""Runtime tests with the fake native module: python3 -I tests/test_runtime.py"""
+
+import os
+import shutil
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "client", "Telegram", "SourceFiles", "xogram", "python"))
+os.environ["XOGRAM_FAKE_DIR"] = tempfile.mkdtemp(prefix="xogram-test-")
+
+from xogram_runtime import host, native, schema, tl  # noqa: E402
+
+fake = native.impl
+plugins_dir = fake.paths()["plugins"]
+os.makedirs(plugins_dir, exist_ok=True)
+assert host.start(), "runtime start failed"
+TL = schema().by_name
+
+
+def install(name):
+    r = host.install(os.path.join(HERE, "plugins", name))
+    assert r["ok"], r
+    return r["plugin"]
+
+
+# --- install & list ---------------------------------------------------------------
+install("hello.plugin")
+install("ghost.plugin")
+listed = {p["id"]: p for p in host.list_plugins()}
+assert listed["hello_test"]["loaded"] and listed["ghost_test"]["loaded"], listed
+assert listed["ghost_test"]["android_only"]
+assert listed["hello_test"]["has_settings"]
+assert fake.hooks_state["send_message"]
+assert TL["TL_messages_setTyping"].constructor in fake.hooks_state["requests"]
+
+# --- send message hook ------------------------------------------------------------
+out = host.send_message(0, {"peer": 5, "message": ".hello Ren", "entities": b"", "silent": False})
+assert out["message"] == "Hello, Ren!", out
+assert host.send_message(0, {"peer": 5, "message": "plain"}) is None
+
+# settings change through the UI path
+host.settings_set("hello_test", "template", "Yo {name}")
+out = host.send_message(0, {"peer": 5, "message": ".hello"})
+assert out["message"] == "Yo world", out
+desc = host.settings_describe("hello_test", [])
+assert [d["type"] for d in desc] == ["header", "input", "switch"], desc
+assert desc[1]["value"] == "Yo {name}"
+
+# --- request hooks ----------------------------------------------------------------
+typing = TL["TL_messages_setTyping"](peer=TL["TL_inputPeerSelf"](), action=TL["TL_sendMessageTypingAction"]())
+assert host.pre_request(0, 1, typing.serialize()) is False
+status = TL["TL_account_updateStatus"](offline=False)
+changed = host.pre_request(0, 2, status.serialize())
+assert schema().parse(changed).offline is True
+other = TL["TL_help_getConfig"]()
+assert host.pre_request(0, 3, other.serialize()) is None
+
+# --- update hooks -----------------------------------------------------------------
+def short(text):
+    return TL["TL_updateShortMessage"](id=10, user_id=77, message=text, pts=1, pts_count=1, date=1).serialize()
+
+assert host.updates(0, short("this is secret")) is False
+mod = schema().parse(host.updates(0, short("hi")))
+assert type(mod).__name__ == "TL_updates" and mod.updates[0].message.message == "hi [seen]", mod
+ghost = host.manager.instance("ghost_test")
+assert ghost.seen[-1] == ("TL_updateNewMessage", 77, "hi"), ghost.seen
+
+msg = TL["TL_message"](id=1, peer_id=TL["TL_peerChannel"](channel_id=9), message="x", date=1)
+container = TL["TL_updates"](updates=tl.ArrayList([
+    TL["TL_updateNewMessage"](message=msg, pts=1, pts_count=1),
+    TL["TL_updateUserTyping"](user_id=1, action=TL["TL_sendMessageTypingAction"]()),
+]), users=tl.ArrayList(), chats=tl.ArrayList(), date=1, seq=0)
+mod = schema().parse(host.updates(0, container.serialize()))
+assert len(mod.updates) == 2 and mod.updates[0].message.message == "x [seen]"
+assert ghost.seen[-1][1] == -9
+
+# --- Android-only things fail softly -------------------------------------------------
+from xogram_runtime.java_compat import UnsupportedOnDesktop  # noqa: E402
+try:
+    ghost.ui_only()
+    raise AssertionError("expected UnsupportedOnDesktop")
+except UnsupportedOnDesktop as e:
+    assert "android.widget.TextView" in str(e)
+
+# --- markdown / html ----------------------------------------------------------------
+from markdown_utils import parse_markdown  # noqa: E402
+from extera_utils.text_formatting import parse_text  # noqa: E402
+p = parse_markdown("**Bold** 👋 _it_ `code` [link](https://x.y) ||sp||")
+assert p.text == "Bold 👋 it code link sp", p.text
+kinds = [(e.type.value, e.offset, e.length) for e in p.entities]
+assert kinds == [("bold", 0, 4), ("italic", 8, 2), ("code", 11, 4), ("text_link", 16, 4), ("spoiler", 21, 2)], kinds
+h = parse_text("<b>Hi</b> <a href='https://t.me'>t</a><br><blockquote expandable>q</blockquote>")
+assert h["message"] == "Hi t\nq", h
+assert [type(e).__name__ for e in h["entities"]] == ["TL_messageEntityBold", "TL_messageEntityTextUrl", "TL_messageEntityBlockquote"]
+assert h["entities"][2].collapsed
+
+# --- disable / uninstall ---------------------------------------------------------------
+assert host.set_enabled("ghost_test", False)
+assert host.pre_request(0, 4, typing.serialize()) is None
+assert not fake.hooks_state["requests"]
+host.uninstall("hello_test")
+assert "hello_test" not in {p["id"] for p in host.list_plugins()}
+assert host.send_message(0, {"peer": 5, "message": ".hello"}) is None
+
+host.shutdown()
+shutil.rmtree(os.environ["XOGRAM_FAKE_DIR"], ignore_errors=True)
+print("all runtime tests passed")
