@@ -40,3 +40,23 @@ tdesktop/AyuGram — кроссплатформенный проект, Windows 
   `pathlib`/`os.path`.
 - Когда дойдём до CI (этап 9), можно добавить Windows-сборку в GitHub Actions,
   даже если сам ты ей не пользуешься. Так поломки под Windows будут видны сразу.
+
+### Что уже учтено для Windows в коде xogram
+
+- C++ часть плагинов — только Qt/STL + pybind11, без Linux-API.
+- Поиск Python-рантайма: `XOGRAM_PYTHON_DIR` → `<папка exe>/python` (портативная раскладка) →
+  `<exe>/../share/xogram/python` → `/usr/share/...` → исходники (dev-сборка).
+- pip для `__requirements__`: берётся `python.exe` из встроенного дистрибутива или из PATH.
+- Данные плагинов — в `cWorkingDir()/xogram/`, как и остальные данные клиента.
+
+### План Windows-сборки (не проверялся)
+
+1. Сборка tdesktop по `client/docs/building-win.md` (VS 2022, `prepare/win.bat`).
+2. Для сборки: CPython 3.12+ x64 (заголовки и `pythonXY.lib`), `pip install pybind11` —
+   `find_package(Python3 … Development.Embed)` и `find_package(pybind11 CONFIG)` найдут их,
+   если передать `-Dpybind11_DIR=$(python -m pybind11 --cmakedir)`.
+3. Поставка рядом с `xogram.exe`:
+   - `pythonXY.dll` и `pythonXY.zip` из *embeddable* дистрибутива python.org;
+   - `pythonXY._pth` со строками `pythonXY.zip`, `.`, `python`, `import site`;
+   - папка `python/` = `client/Telegram/SourceFiles/xogram/python` + `api.tl` в `python/xogram_runtime/`.
+4. CMake-правило установки для этого пока не написано — добавить, когда дойдём до реальной сборки.
