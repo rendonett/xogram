@@ -1,0 +1,22 @@
+__id__ = "threads_test"
+__name__ = "Threads Test"
+__version__ = "1.0"
+
+import threading
+
+from base_plugin import BasePlugin
+from client_utils import get_messages_controller, get_selected_account, get_user_config, run_on_queue
+
+
+class ThreadsTest(BasePlugin):
+    def on_plugin_load(self):
+        run_on_queue(self.probe)
+        threading.Thread(target=self.probe, daemon=True).start()
+
+    def probe(self):
+        name = threading.current_thread().name
+        account = get_selected_account()
+        me = get_user_config(account).getCurrentUser()
+        same = get_messages_controller(account).getUser(me.id) if me else None
+        self.log(f"thread={name} account={account} me={bool(me)} "
+                 f"lookup_ok={bool(same) and same.id == me.id}")
