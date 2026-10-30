@@ -120,6 +120,25 @@ assert not os.path.exists(os.path.join(plugins_dir, "elyx_hello"))
 assert not any(m.startswith("ElyxPlugins.elyx_hello") for m in sys.modules)
 assert "helpers" not in sys.modules
 
+# --- logs, reload, dev mode -----------------------------------------------------------
+from android_utils import log as plugin_log_fn  # noqa: E402
+ghost.log("hello from ghost")
+assert any("hello from ghost" in line for line in host.plugin_log("ghost_test")), host.plugin_log("ghost_test")
+assert host.reload("hello_test") and host.manager.instance("hello_test") is not None
+out = host.send_message(0, {"peer": 5, "message": ".hello"})
+assert out["message"] == "Yo world", out  # settings survive a reload
+assert host.dev_mode() is False
+host.set_dev_mode(True)
+assert host.dev_mode() is True
+src = os.path.join(plugins_dir, "hello_test.plugin")
+with open(src, encoding="utf-8") as f:
+    text = f.read()
+with open(src, "w", encoding="utf-8") as f:
+    f.write(text.replace('__version__ = "1.0"', '__version__ = "1.1"'))
+host.manager._reload_paths([src])
+assert host.manager.plugins["hello_test"].version == "1.1"
+host.set_dev_mode(False)
+
 # --- disable / uninstall ---------------------------------------------------------------
 assert host.set_enabled("ghost_test", False)
 assert host.pre_request(0, 4, typing.serialize()) is None
