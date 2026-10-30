@@ -92,3 +92,5 @@ except ImportError:
 - `XOGRAM_NO_PLUGINS=1` — запустить клиент без плагинов.
 - Логи плагинов — в `log.txt` в папке данных (`Plugin [level] tag: ...`).
 - Тесты рантайма без клиента: `python3 -I tests/test_runtime.py`.
+- Plugins → **Python console**: выполнить код в рантайме клиента (есть `TLRPC`, `TL`, `send_request`,
+  `plugin(id)` и т.д.). Plugins → плагин → **Show log** / **Reload**.

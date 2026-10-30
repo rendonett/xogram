@@ -126,8 +126,10 @@ xogram/
 
 Идеи, приоритеты решим позже:
 - [ ] Каталог плагинов внутри клиента (установка/обновление в один клик)
-- [ ] Dev-сервер с hot reload плагинов (аналог exteraGram dev-server)
-- [ ] Консоль/REPL плагинов для отладки
+- [x] Hot reload плагинов при изменении файлов (Plugins → «Reload plugins when files change»)
+- [x] Python-консоль в окне Plugins
+- [x] Просмотр лога каждого плагина, кнопка Reload
+- [x] Расширение API: `on_incoming_message_hook` (+ пример `plugins/anti_spoiler.plugin`)
 - [ ] Свои фичи поверх AyuGram (обсуждаем отдельно)
 
 ## Этап 9 — Дистрибуция
