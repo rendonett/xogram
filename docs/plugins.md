@@ -36,7 +36,10 @@ xogram запускает плагины exteraGram (`.plugin`, Python) чере
 | `markdown_utils.parse_markdown`, `extera_utils.text_formatting.parse_text` (HTML/Markdown) | ✅ |
 | Пункты меню: `MESSAGE_CONTEXT_MENU`, `CHAT_ACTION_MENU`, `PROFILE_ACTION_MENU`, `DRAWER_MENU`, `MAIN_MENU` | ✅ |
 | Прочие контроллеры (`get_contacts_controller`, `get_messages_storage`…) | ⏳ (бросают `UnsupportedOnDesktop`) |
-| `hook_method` / `MethodHook` (Xposed), `find_class`, Android `View`/`Context`, `Custom`-настройки | ❌ Android-only |
+| Плагины-библиотеки: `import <id другого плагина>` (как `import zwylib`); библиотеки грузятся первыми | ✅ |
+| Библиотеки, встроенные в exteraGram (`requests`, `bs4`, `lxml`, `packaging`, `PIL`, `yaml`, `debugpy`), ставятся автоматически, если их нет в системе; `audioop` → `audioop-lts` (удалён в Python 3.13) | ✅ |
+| `java.io.File`, `ApplicationLoader.applicationContext.getFilesDir/getCacheDir`, `UserConfig.selectedAccount`, `LocaleController`, `ChatObject`, `UserObject`, `Utilities.Callback`, `AndroidUtilities.dp/bold/runOnUIThread/addToClipboard` | ✅ |
+| `hook_method` / `MethodHook` (Xposed), `find_class`, Android `View`/`Context`, `Theme`, `Custom`-настройки | ❌ Android-only |
 
 Импорты `android.*`, `org.telegram.ui.*`, `java.*` и т.п. **не ломают загрузку**: модули
 подменяются заглушками, и ошибка `UnsupportedOnDesktop` возникает только при реальном
