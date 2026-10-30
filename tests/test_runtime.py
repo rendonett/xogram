@@ -139,6 +139,21 @@ host.manager._reload_paths([src])
 assert host.manager.plugins["hello_test"].version == "1.1"
 host.set_dev_mode(False)
 
+# --- version checks, crash guard, slow hooks ------------------------------------------
+from xogram_runtime.plugins import requirement_met  # noqa: E402
+assert requirement_met(">=1.4.5.3", "1.4.5.3") and not requirement_met(">=1.4.6", "1.4.5.3")
+assert requirement_met("<2", "1.9") and requirement_met("", "1.0")
+host.manager._state["loading"] = "hello_test"
+host.manager.plugins["hello_test"].loaded = False
+host.manager.load_enabled()
+assert not host.manager.plugins["hello_test"].enabled and "froze" in host.manager.plugins["hello_test"].error
+assert "loading" not in host.manager._state
+assert host.set_enabled("hello_test", True)
+import time as _t  # noqa: E402
+ghost.slow = lambda: _t.sleep(0.2)
+host.manager.call_plugin("ghost_test", "slow")
+assert any("took" in line for line in host.plugin_log("ghost_test"))
+
 # --- disable / uninstall ---------------------------------------------------------------
 assert host.set_enabled("ghost_test", False)
 assert host.pre_request(0, 4, typing.serialize()) is None
