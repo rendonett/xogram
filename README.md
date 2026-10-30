@@ -7,6 +7,8 @@
 - План и этапы: [ROADMAP.md](ROADMAP.md)
 - Сборка: [docs/building.md](docs/building.md)
 - niri / KDE / Windows: [docs/platforms.md](docs/platforms.md)
+- Плагины: [docs/plugins.md](docs/plugins.md), совместимость: [docs/compat.md](docs/compat.md)
+- Сетевые обращения: [docs/network.md](docs/network.md)
 
 Код клиента лежит в `client/` (отдельный git-репозиторий, форк AyuGramDesktop).
 
