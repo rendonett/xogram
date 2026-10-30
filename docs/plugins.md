@@ -35,6 +35,7 @@ xogram запускает плагины exteraGram (`.plugin`, Python) чере
 | `android_utils.run_on_ui_thread`, `log`, `copy_to_clipboard` | ✅ |
 | `markdown_utils.parse_markdown`, `extera_utils.text_formatting.parse_text` (HTML/Markdown) | ✅ |
 | Пункты меню: `MESSAGE_CONTEXT_MENU`, `CHAT_ACTION_MENU`, `PROFILE_ACTION_MENU`, `DRAWER_MENU`, `MAIN_MENU` | ✅ |
+| `NotificationCenter`: `addObserver/removeObserver`, `postNotificationName` между плагинами, событие `didReceiveNewMessages` | ✅ |
 | Прочие контроллеры (`get_contacts_controller`, `get_messages_storage`…) | ⏳ (бросают `UnsupportedOnDesktop`) |
 | Плагины-библиотеки: `import <id другого плагина>` (как `import zwylib`); библиотеки грузятся первыми | ✅ |
 | Библиотеки, встроенные в exteraGram (`requests`, `bs4`, `lxml`, `packaging`, `PIL`, `yaml`, `debugpy`), ставятся автоматически, если их нет в системе; `audioop` → `audioop-lts` (удалён в Python 3.13) | ✅ |

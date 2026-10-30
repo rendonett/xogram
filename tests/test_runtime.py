@@ -194,6 +194,27 @@ with open(probe, "w") as f:
 need = host.manager._implicit_requirements(PluginInfo(id="probe", name="p", path=probe))
 assert need == (["audioop-lts"] if sys.version_info >= (3, 13) else []), need
 
+# --- NotificationCenter ----------------------------------------------------------------
+from client_utils import NotificationCenterDelegate, get_notification_center  # noqa: E402
+from org.telegram.messenger import NotificationCenter  # noqa: E402
+got = []
+
+
+class Watcher(NotificationCenterDelegate):
+    def didReceivedNotification(self, id, account, args):
+        got.append((id, account, args[0], args[1][0].messageText))
+
+
+watcher = Watcher()
+center = get_notification_center(0)
+center.addObserver(watcher, NotificationCenter.didReceiveNewMessages)
+assert fake.hooks_state["updates"]
+host.updates(0, short("ping"))
+assert got and got[-1][2] == 77 and got[-1][3].startswith("ping"), got
+center.postNotificationName(NotificationCenter.myCustomEvent, "x")
+center.removeObserver(watcher, NotificationCenter.didReceiveNewMessages)
+assert NotificationCenter.myCustomEvent == NotificationCenter.myCustomEvent
+
 # --- disable / uninstall ---------------------------------------------------------------
 assert host.set_enabled("ghost_test", False)
 assert host.pre_request(0, 4, typing.serialize()) is None
