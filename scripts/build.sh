@@ -26,10 +26,10 @@ BUILD_TYPE="${BUILD_TYPE:-Release}"
 JOBS="${JOBS:-8}"   # ~1.5–2 ГБ RAM на поток в тяжёлых файлах
 
 free_gb=$(df --output=avail -BG "$ROOT" | tail -1 | tr -dc '0-9')
-# С нуля нужно ~30 ГБ; повторной сборке (build/ уже есть, объекты перезаписываются
-# на месте) хватает места под рост ccache.
+# С нуля нужно ~30 ГБ. Повторная сборка перезаписывает объекты в build/ на месте,
+# а ccache живёт в ~/.cache (другой диск), так что ей хватает пары гигабайт.
 need_gb=30
-[[ -f "$BUILD/client/build.ninja" ]] && need_gb=10
+[[ -f "$BUILD/client/build.ninja" ]] && need_gb=3
 if (( free_gb < need_gb )); then
   echo "!! Свободно ${free_gb} ГБ, рекомендуется >= ${need_gb} ГБ. Продолжить? [y/N]"
   [[ -t 0 ]] || exit 1   # в фоне спросить некого
