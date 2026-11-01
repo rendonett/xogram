@@ -291,6 +291,104 @@ info.path, info.caption = img, "m"
 SendMessagesHelper.prepareSendingMedia(get_account_instance(0), [info], 44, None, None)
 assert fake.texts[-1] == (0, 44, img, "m", True), fake.texts
 
+# --- plugin catalog ------------------------------------------------------------------------
+import hashlib  # noqa: E402
+import json  # noqa: E402
+import time  # noqa: E402
+
+from xogram_runtime.catalog import catalog  # noqa: E402
+
+CAT_DIALOG = -1000000000000 - 4403807312
+fake.input_peer = lambda acc, pid: (TL["TL_inputPeerChannel"](channel_id=4403807312, access_hash=5)
+                                    .serialize() if pid == CAT_DIALOG else None)
+changes = []
+fake.catalog_changed = lambda: changes.append(catalog.status)
+
+
+def respond(obj):
+    _, data, cb = fake.sent_requests.pop()
+    cb(True, obj.serialize(), 0, "")
+    return schema().parse(data)
+
+
+def plugin_src(pid, version):
+    return f'__id__ = "{pid}"\n__name__ = "{pid.title()}"\n__version__ = "{version}"\n' \
+           f'__author__ = "@me"\n__description__ = "d {version}"\n' \
+           'from base_plugin import BasePlugin\n\n\nclass P(BasePlugin):\n    pass\n'
+
+
+def doc_msg(mid, sender, doc_id, name):
+    doc = TL["TL_document"](id=doc_id, access_hash=1, file_reference=b"", date=1, mime_type="text/x",
+                            size=100, dc_id=2, attributes=tl.ArrayList([
+                                TL["TL_documentAttributeFilename"](file_name=name)]))
+    return TL["TL_message"](id=mid, from_id=TL["TL_peerUser"](user_id=sender), date=mid,
+                            peer_id=TL["TL_peerChannel"](channel_id=4403807312), message="",
+                            media=TL["TL_messageMediaDocument"](document=doc))
+
+
+fake.sent_requests.clear()
+host.catalog_refresh(0)
+assert catalog.status == "loading"
+req = respond(TL["TL_channels_channelParticipants"](count=1, participants=tl.ArrayList([
+    TL["TL_channelParticipant"](user_id=10, date=1)]), chats=tl.ArrayList(), users=tl.ArrayList()))
+assert type(req).__name__ == "TL_channels_getParticipants"
+req = respond(TL["TL_messages_channelMessages"](pts=1, count=4, messages=tl.ArrayList([
+    doc_msg(30, 10, 503, "cool.plugin"),     # newest upload of cool.plugin wins
+    doc_msg(20, 10, 502, "cool.plugin"),
+    doc_msg(25, 11, 504, "evil.plugin"),     # not an admin: ignored
+    doc_msg(26, 10, 505, "readme.txt"),      # not a plugin file
+]), topics=tl.ArrayList(), chats=tl.ArrayList(), users=tl.ArrayList()))
+assert type(req).__name__ == "TL_messages_getReplies" and req.msg_id == 2
+assert [l[1] for l in fake.loads[-1:]] == [503], fake.loads
+dl = os.path.join(os.environ["XOGRAM_FAKE_DIR"], "dl_cool.plugin")
+open(dl, "w").write(plugin_src("cool_plugin", "1.2"))
+host.file_loaded(0, 503, dl)
+st = host.catalog_state()
+assert st["status"] == "ready" and not st["errors"], st
+assert [(i["id"], i["version"], i["action"]) for i in st["items"]] == [("cool_plugin", "1.2", "install")], st
+assert st["items"][0]["link"] == "https://t.me/c/4403807312/2/30"
+assert changes[0] == "loading" and changes[-1] == "ready"
+assert host.install(host.catalog_path("cool_plugin"))["ok"]
+assert host.catalog_state()["items"][0]["action"] == "installed"
+
+# second refresh: metadata and files are cached, nothing is downloaded again
+loads_before = len(fake.loads)
+host.catalog_refresh(0)
+respond(TL["TL_channels_channelParticipants"](count=1, participants=tl.ArrayList([
+    TL["TL_channelParticipant"](user_id=10, date=1)]), chats=tl.ArrayList(), users=tl.ArrayList()))
+respond(TL["TL_messages_channelMessages"](pts=1, count=1, messages=tl.ArrayList([
+    doc_msg(30, 10, 503, "cool.plugin")]), topics=tl.ArrayList(), chats=tl.ArrayList(),
+    users=tl.ArrayList()))
+assert len(fake.loads) == loads_before and host.catalog_state()["status"] == "ready"
+
+# not a member of the chat: a readable error, not a crash
+fake.input_peer = lambda acc, pid: None
+host.catalog_refresh(0)
+st = host.catalog_state()
+assert st["status"] == "error" and "join" in st["errors"][0], st
+
+# git index (file:// in tests, https:// in real life) + sha256 check
+repo = os.path.join(os.environ["XOGRAM_FAKE_DIR"], "repo")
+os.makedirs(os.path.join(repo, "plugins"))
+src = plugin_src("git_plugin", "2.0")
+open(os.path.join(repo, "plugins", "g.plugin"), "w").write(src)
+json.dump({"plugins": [
+    {"id": "git_plugin", "file": "plugins/g.plugin", "sha256": hashlib.sha256(src.encode()).hexdigest()},
+    {"id": "bad_hash", "file": "plugins/g.plugin", "sha256": "00"},
+]}, open(os.path.join(repo, "index.json"), "w"))
+os.makedirs(catalog.root, exist_ok=True)
+json.dump({"sources": [{"type": "git", "title": "repo", "url": "file://" + repo + "/index.json"}]},
+          open(os.path.join(catalog.root, "sources.json"), "w"))
+host.catalog_refresh(0)
+for _ in range(100):
+    if catalog.status != "loading":
+        break
+    time.sleep(0.02)
+st = host.catalog_state()
+assert st["status"] == "ready", st
+assert [(i["id"], i["version"], i["source"]) for i in st["items"]] == [("git_plugin", "2.0", "repo")], st
+os.remove(os.path.join(catalog.root, "sources.json"))
+
 # --- disable / uninstall ---------------------------------------------------------------
 assert host.set_enabled("ghost_test", False)
 assert host.pre_request(0, 4, typing.serialize()) is None

@@ -1,0 +1,61 @@
+__id__ = "catalog_probe_test"
+__name__ = "Catalog Probe Test"
+__version__ = "1.0"
+
+from base_plugin import BasePlugin
+from client_utils import run_on_queue, send_request
+from xogram_runtime import native, schema
+
+CHANNEL = 4403807312
+TOPIC = 2
+
+
+class CatalogProbe(BasePlugin):
+    def on_plugin_load(self):
+        run_on_queue(self.probe, delay_ms=6000)
+
+    def probe(self):
+        TL = schema().by_name
+        raw = native.impl.input_peer(0, -1000000000000 - CHANNEL)
+        if not raw:
+            self.log("PROBE no input peer: account is not in the chat or it is not loaded")
+            return
+        peer = schema().parse(raw)
+        self.log(f"PROBE peer={peer}")
+        channel = TL["TL_inputChannel"](channel_id=peer.channel_id, access_hash=peer.access_hash)
+
+        def topics(r, e):
+            if e:
+                self.log(f"PROBE topics error {e}")
+                return
+            for t in r.topics:
+                self.log(f"PROBE topic id={t.id} title={getattr(t, 'title', '?')!r}")
+        send_request(TL["TL_messages_getForumTopicsByID"](peer=peer, topics=[TOPIC]), topics, account=0)
+
+        def admins(r, e):
+            if e:
+                self.log(f"PROBE admins error {e}")
+                return
+            self.log("PROBE admins " + ", ".join(
+                f"{type(p).__name__}:{getattr(p, 'user_id', '?')}" for p in r.participants))
+        send_request(TL["TL_channels_getParticipants"](
+            channel=channel, filter=TL["TL_channelParticipantsAdmins"](), offset=0, limit=100, hash=0),
+            admins, account=0)
+
+        def replies(r, e):
+            if e:
+                self.log(f"PROBE replies error {e}")
+                return
+            self.log(f"PROBE replies {type(r).__name__} count={len(r.messages)}")
+            for m in r.messages[:30]:
+                media = getattr(m, "media", None)
+                doc = getattr(media, "document", None) if media else None
+                name = ""
+                for a in getattr(doc, "attributes", None) or []:
+                    if type(a).__name__ == "TL_documentAttributeFilename":
+                        name = a.file_name
+                self.log(f"PROBE msg id={m.id} from={getattr(m, 'from_id', None)} "
+                         f"file={name!r} text={(getattr(m, 'message', '') or '')[:60]!r}")
+        send_request(TL["TL_messages_getReplies"](
+            peer=peer, msg_id=TOPIC, offset_id=0, offset_date=0, add_offset=0, limit=50,
+            max_id=0, min_id=0, hash=0), replies, account=0)

@@ -1,0 +1,18 @@
+__id__ = "catalog_live_test"
+__name__ = "Catalog Live Test"
+__version__ = "1.0"
+
+from base_plugin import BasePlugin
+from client_utils import run_on_queue
+from xogram_runtime import host
+
+
+class CatalogLive(BasePlugin):
+    def on_plugin_load(self):
+        run_on_queue(lambda: host.catalog_refresh(), delay_ms=5000)
+        run_on_queue(self.report, delay_ms=12000)
+
+    def report(self):
+        st = host.catalog_state()
+        self.log(f"CATALOG status={st['status']} errors={st['errors']} "
+                 f"items={[(i['id'], i['version'], i['action']) for i in st['items']]}")
