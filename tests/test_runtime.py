@@ -383,9 +383,15 @@ repo = os.path.join(os.environ["XOGRAM_FAKE_DIR"], "repo")
 os.makedirs(os.path.join(repo, "plugins"))
 src = plugin_src("git_plugin", "2.0")
 open(os.path.join(repo, "plugins", "g.plugin"), "w").write(src)
+brush = json.dumps({"format": "xobrush", "version": 1, "name": "Glitter", "author": "tester",
+                    "tip": "round", "spacing": 0.5})
+open(os.path.join(repo, "plugins", "glitter.xobrush"), "w").write(brush)
 json.dump({"plugins": [
     {"id": "git_plugin", "file": "plugins/g.plugin", "sha256": hashlib.sha256(src.encode()).hexdigest()},
     {"id": "bad_hash", "file": "plugins/g.plugin", "sha256": "00"},
+], "brushes": [
+    {"file": "plugins/glitter.xobrush"},
+    {"file": "plugins/g.plugin"},  # not a brush file: still parsed by its extension
 ]}, open(os.path.join(repo, "index.json"), "w"))
 os.makedirs(catalog.root, exist_ok=True)
 json.dump({"sources": [{"type": "git", "title": "repo", "url": "file://" + repo + "/index.json"}]},
@@ -397,7 +403,9 @@ for _ in range(100):
     time.sleep(0.02)
 st = host.catalog_state()
 assert st["status"] == "ready", st
-assert [(i["id"], i["version"], i["source"]) for i in st["items"]] == [("git_plugin", "2.0", "repo")], st
+items = sorted((i["id"], i["kind"], i["source"]) for i in st["items"])
+assert items == [("brush:glitter", "brush", "repo"), ("git_plugin", "plugin", "repo")], st
+assert next(i for i in st["items"] if i["kind"] == "brush")["name"] == "Glitter"
 os.remove(os.path.join(catalog.root, "sources.json"))
 
 # --- disable / uninstall ---------------------------------------------------------------

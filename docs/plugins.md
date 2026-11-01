@@ -120,3 +120,9 @@ except ImportError:
 - Тесты рантайма без клиента: `python3 -I tests/test_runtime.py`.
 - Plugins → **Python console**: выполнить код в рантайме клиента (есть `TLRPC`, `TL`, `send_request`,
   `plugin(id)` и т.д.). Plugins → плагин → **Show log** / **Reload**.
+
+## Кисти в каталоге
+
+Каталог принимает и кисти редактора (`.xobrush`): из темы Telegram (как плагины, учитываются
+загрузки админов) и из git-индекса (список `brushes` в `index.json`). Плагины в настройках их
+не показывают — кисти видны в редакторе: «Студия» → «Кисти» → «Catalog».
