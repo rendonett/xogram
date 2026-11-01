@@ -290,6 +290,17 @@ info = SendMessagesHelper.SendingMediaInfo()
 info.path, info.caption = img, "m"
 SendMessagesHelper.prepareSendingMedia(get_account_instance(0), [info], 44, None, None)
 assert fake.texts[-1] == (0, 44, img, "m", True), fake.texts
+img2 = os.path.join(os.environ["XOGRAM_FAKE_DIR"], "pic2.png")
+open(img2, "wb").write(b"png")
+info2 = SendMessagesHelper.SendingMediaInfo()
+info2.path = img2
+SendMessagesHelper.prepareSendingMedia(get_account_instance(0), [info, info2], 44, None, None)
+assert fake.texts[-1] == (0, 44, (img, img2), "m", True), fake.texts
+send_message({"peer": 42, "photos": [photo, get_send_messages_helper(0).generatePhotoSizes(img2)],
+              "message": "two"})
+assert fake.texts[-1] == (0, 42, (img, img2), "two", True), fake.texts
+SendMessagesHelper.prepareSendingDocuments(0, [img, img2], None, None, "docs", None, 45, None)
+assert fake.texts[-1] == (0, 45, (img, img2), "docs", False), fake.texts
 
 # --- plugin catalog ------------------------------------------------------------------------
 import hashlib  # noqa: E402

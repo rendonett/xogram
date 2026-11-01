@@ -1,0 +1,58 @@
+__id__ = "album_live_test"
+__name__ = "Album Live Test"
+__version__ = "1.0"
+
+import os
+import struct
+import zlib
+
+from base_plugin import BasePlugin
+from client_utils import get_send_messages_helper, get_user_config, run_on_queue, send_request
+from org.telegram.messenger import SendMessagesHelper
+from xogram_runtime import native, schema
+
+
+def png(path, rgb):
+    w = h = 64
+    raw = b"".join(b"\x00" + bytes(rgb) * w for _ in range(h))
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+class AlbumLive(BasePlugin):
+    def on_plugin_load(self):
+        run_on_queue(self.send, delay_ms=5000)
+        run_on_queue(self.check, delay_ms=15000)
+
+    def send(self):
+        base = native.impl.paths()["cache"]
+        paths = []
+        for i, rgb in enumerate([(220, 40, 40), (40, 160, 220)]):
+            p = os.path.join(base, f"album_{i}.png")
+            png(p, rgb)
+            paths.append(p)
+        me = get_user_config(0).getClientUserId()
+        info = []
+        for p in paths:
+            x = SendMessagesHelper.SendingMediaInfo()
+            x.path = p
+            info.append(x)
+        info[0].caption = "xogram album test"
+        SendMessagesHelper.prepareSendingMedia(0, info, me, None, None)
+        self.log(f"ALBUM sent to {me}")
+
+    def check(self):
+        TL = schema().by_name
+
+        def got(r, e):
+            if e:
+                self.log(f"ALBUM history error {e}")
+                return
+            for m in r.messages[:3]:
+                self.log(f"ALBUM msg id={m.id} grouped={getattr(m, 'grouped_id', None)} "
+                         f"media={type(getattr(m, 'media', None)).__name__} text={m.message!r}")
+        send_request(TL["TL_messages_getHistory"](peer=TL["TL_inputPeerSelf"](), offset_id=0,
+                     offset_date=0, add_offset=0, limit=3, max_id=0, min_id=0, hash=0), got, account=0)
