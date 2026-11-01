@@ -26,8 +26,12 @@ BUILD_TYPE="${BUILD_TYPE:-Release}"
 JOBS="${JOBS:-8}"   # ~1.5–2 ГБ RAM на поток в тяжёлых файлах
 
 free_gb=$(df --output=avail -BG "$ROOT" | tail -1 | tr -dc '0-9')
-if (( free_gb < 30 )); then
-  echo "!! Свободно ${free_gb} ГБ, рекомендуется >= 30 ГБ. Продолжить? [y/N]"
+# С нуля нужно ~30 ГБ; повторной сборке (build/ уже есть, объекты перезаписываются
+# на месте) хватает места под рост ccache.
+need_gb=30
+[[ -f "$BUILD/client/build.ninja" ]] && need_gb=10
+if (( free_gb < need_gb )); then
+  echo "!! Свободно ${free_gb} ГБ, рекомендуется >= ${need_gb} ГБ. Продолжить? [y/N]"
   [[ -t 0 ]] || exit 1   # в фоне спросить некого
   read -r ans; [[ "$ans" == [yY] ]] || exit 1
 fi
@@ -67,12 +71,21 @@ fi
 
 # --- 2. Клиент --------------------------------------------------------------
 extra=()
-# ccache по умолчанию живёт в ~/.cache — держим его рядом с проектом
+# ccache по умолчанию живёт в ~/.cache — держим его рядом с проектом.
+# Настройки пишем в ccache.conf, а не в env: тогда они действуют и при ручном
+# `ninja -C build/client`. Без pch_defines/time_macros файлы с PCH (их ~1750)
+# не кэшируются вовсе. GCC собирает .gch недетерминированно, поэтому важно,
+# чтобы и сам .gch доставался из кэша — иначе любой touch заголовка из PCH
+# (git checkout/merge) делает промахами все зависимые файлы. Для этого
+# лаунчер scripts/ccache-launcher.sh удаляет старый .gch перед пересборкой.
 export CCACHE_DIR="${CCACHE_DIR:-$DEPS/ccache}"
-export CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-8G}"
-# tdesktop использует precompiled headers — без этого ccache их не кэширует
-export CCACHE_SLOPPINESS="${CCACHE_SLOPPINESS:-pch_defines,time_macros,include_file_mtime,include_file_ctime}"
-command -v ccache >/dev/null && extra+=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+if command -v ccache >/dev/null; then
+  mkdir -p "$CCACHE_DIR"
+  ccache --set-config=max_size=8G
+  ccache --set-config=sloppiness=pch_defines,time_macros,include_file_mtime,include_file_ctime
+  launcher="$ROOT/scripts/ccache-launcher.sh"
+  extra+=(-DCMAKE_C_COMPILER_LAUNCHER="$launcher" -DCMAKE_CXX_COMPILER_LAUNCHER="$launcher")
+fi
 command -v mold   >/dev/null && extra+=(-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=mold -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=mold)
 
 echo "== configure ($BUILD_TYPE, -j$JOBS)"

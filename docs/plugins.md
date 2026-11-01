@@ -27,6 +27,7 @@ xogram запускает плагины exteraGram (`.plugin`, Python) чере
 | `org.telegram.tgnet.TLRPC.*` — все конструкторы/методы из `api.tl` клиента, Java-имена классов и полей, `ArrayList` | ✅ |
 | Плагины загружаются после старта аккаунтов (можно слать запросы прямо в `on_plugin_load`); без сессии `send_request` вызывает callback с ошибкой `NO_SESSION` | ✅ |
 | `client_utils.send_request`, `send_text`, `send_message`, `send_photo/document/video/audio`, `edit_message` (текст), `run_on_queue`, `get_user_config` | ✅ |
+| `SendMessagesHelper` / `get_send_messages_helper()`: `sendMessage(SendMessageParams.of(...))`, `generatePhotoSizes`, `prepareSendingPhoto/Video/Document/Documents/Media` (файл отправляется клиентом; Android-специфичные аргументы игнорируются, альбомы уходят по одному) | ✅ |
 | `get_messages_controller()`: `getUser/getChat` (настоящие `TL_user/TL_channel/TL_chat`), `getInputPeer/User/Channel` | ✅ |
 | `com.exteragram.messenger.plugins.PluginsController` (`plugins`, `openPluginSettings`, `setPluginEnabled`…), `PluginSettingsActivity` через `presentFragment` | ✅ |
 | **Elyx** (`.elyx`/`.eaf`): refmap/metainfo, модули с пространством имён на плагин, `from elyx import assets, strings, settings`, локализация, bundled wheels | ✅ |

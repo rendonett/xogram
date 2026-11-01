@@ -4,8 +4,8 @@
 
 | Уровень | Что значит | Плагинов |
 |---|---|---|
-| 1 | Только хуки/настройки/сообщения — должны работать как есть | 20 (5%) |
-| 2 | Загружаются, но часть функций использует Android UI или ещё не реализованное API | 163 (42%) |
+| 1 | Только хуки/настройки/сообщения — должны работать как есть | 22 (5%) |
+| 2 | Загружаются, но часть функций использует Android UI или ещё не реализованное API | 161 (41%) |
 | 3 | Основаны на Xposed-хуках Java-методов — нужен порт | 205 (52%) |
 
 ## Подробно
@@ -18,11 +18,13 @@
 | DotaStats | `dotastats` | 1 | add_on_send_message_hook, create_settings | — | — |
 | gender-oriented library | `genderlib` | 1 | add_on_send_message_hook, create_settings | — | — |
 | Gift Parser | `gift_parser` | 1 | add_on_send_message_hook, create_settings | — | — |
+| Google Search | `google_search` | 1 | add_on_send_message_hook, create_settings | — | — |
 | HTML Formatter | `html_formatter` | 1 | add_on_send_message_hook, create_settings | — | — |
 | Info Block | `info_block` | 1 | add_on_send_message_hook, create_settings | — | — |
 | Kangel Plugins Manager | `kangel_plugins_manager` | 1 | — | — | — |
 | LongQuoteAuto | `long_quote_auto` | 1 | add_on_send_message_hook, create_settings | — | — |
 | Modrinth Search | `shareui_modrinth` | 1 | add_on_send_message_hook, create_settings | — | — |
+| Music Downloader | `music_dl` | 1 | add_menu_item, add_on_send_message_hook, create_settings | — | — |
 | Nowfy | `nowfy` | 1 | — | — | — |
 | Quote-Converter | `quote_message_converter` | 1 | add_on_send_message_hook, create_settings | — | — |
 | Song Linker | `songlinker` | 1 | add_on_send_message_hook, create_settings | — | — |
@@ -34,10 +36,10 @@
 | Управление участниками | `user_manager` | 1 | add_menu_item, create_settings | — | — |
 | Account Age Checker | `account_age_checker` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plugins.ui, org.telegram.ui.ActionBar | — |
 | AccountHider | `account_hider` | 2 | — | dalvik.system | — |
-| AdminTools | `zwyAdminTools` | 2 | add_hook, add_menu_item, create_settings, on_update_hook, on_updates_hook | android.view, android_utils, com.exteragram.messenger, com.exteragram.messenger.ai.network, com.exteragram.messenger.plu | Custom, get_send_messages_helper |
-| AI Assistant | `ai_assistant_by_mihailkotovski` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.content, android.net, android_utils | get_file_loader |
+| AdminTools | `zwyAdminTools` | 2 | add_hook, add_menu_item, create_settings, on_update_hook, on_updates_hook | android.view, android_utils, com.exteragram.messenger, com.exteragram.messenger.ai.network, com.exteragram.messenger.plu | Custom |
+| AI Assistant | `ai_assistant_by_mihailkotovski` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.content, android.net, android_utils | — |
 | Anti-Spoiler | `anti_spoiler` | 2 | — | android.os, jclass | — |
-| Antivirus | `antivirus_vt` | 2 | add_on_send_message_hook, create_settings | android_utils | get_file_loader |
+| Antivirus | `antivirus_vt` | 2 | add_on_send_message_hook, create_settings | android_utils | — |
 | Audio Router | `audio_router` | 2 | create_settings | android_utils, jclass | — |
 | Auto Delete | `auto_delete` | 2 | add_hook, add_menu_item, add_on_send_message_hook, create_settings, post_request_hook | android.util, android.view, android.widget, android_utils, org.telegram.ui.ActionBar, org.telegram.ui.Components | — |
 | Auto Read | `auto_read` | 2 | add_hook, add_menu_item, create_settings, on_update_hook, on_updates_hook | android_utils, find_class | — |
@@ -45,7 +47,7 @@
 | Ayu Rofls | `ayu_rofls` | 2 | — | jclass | — |
 | Block Blast | `block_blast` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.graphics, android.graphics.drawable, android.view, android.widget, android_utils, dynamic_proxy | — |
 | Bot Login | `bot_login` | 2 | create_settings | android_utils, jclass | — |
-| CactusLib Mini | `cactuslib_mini` | 2 | add_on_send_message_hook, create_settings | android_utils, com.exteragram.messenger.plugins | send_document |
+| CactusLib Mini | `cactuslib_mini` | 2 | add_on_send_message_hook, create_settings | android_utils, com.exteragram.messenger.plugins | — |
 | Cashier | `cashier` | 2 | add_hook, add_menu_item, add_on_send_message_hook, create_settings, post_request_hook, pre_request_hook | android.graphics, android.graphics.drawable, android.os, android.text, android.text.style, android.view, android.view.an | — |
 | Channel Stats | `channelstats` | 2 | add_menu_item, create_settings | android_utils, find_class | — |
 | Chat Cleaner | `dchat_cleaner` | 2 | add_menu_item | android.util, android.view, android.widget, android_utils, dynamic_proxy, org.telegram.ui.ActionBar, org.telegram.ui.Com | — |
@@ -61,21 +63,21 @@
 | Crypto Analiz | `crypto_analiz` | 2 | add_on_send_message_hook, create_settings | android.content, android_utils | — |
 | Crypto Converter | `crypto_converter` | 2 | add_on_send_message_hook, create_settings | android.content, android_utils | — |
 | Currency Converter | `currency` | 2 | add_on_send_message_hook, create_settings | android_utils | — |
-| Currency Converter | `currency_converter` | 2 | add_on_send_message_hook, create_settings | android_utils | get_send_messages_helper |
+| Currency Converter | `currency_converter` | 2 | add_on_send_message_hook, create_settings | android_utils | — |
 | Custom Now Playing | `extera_rpc` | 2 | create_settings | android_utils, com.exteragram.messenger.api.dto, com.exteragram.messenger.api.model, com.exteragram.messenger.nowplaying | — |
 | Custom Snow | `custom_snow` | 2 | create_settings | dynamic_proxy, find_class, jclass | Custom |
 | CutURL | `cuturl` | 2 | add_on_send_message_hook, create_settings | android_utils, org.telegram.ui.ActionBar | — |
-| Debug | `debug` | 2 | add_on_send_message_hook, create_settings | android.app, android.content, android.net, android.os, android_utils | get_send_messages_helper |
+| Debug | `debug` | 2 | add_on_send_message_hook, create_settings | android.app, android.content, android.net, android.os, android_utils | — |
 | Deleted Gift Sender | `deleted_gift_sender` | 2 | add_hook, add_on_send_message_hook, post_request_hook, pre_request_hook | android.content, android_utils | — |
-| Demotivator | `demotiv` | 2 | add_on_send_message_hook, create_settings | android.content, android.graphics, android.media, android_utils, org.telegram.ui.Components | get_file_loader, get_send_messages_helper |
+| Demotivator | `demotiv` | 2 | add_on_send_message_hook, create_settings | android.content, android.graphics, android.media, android_utils, org.telegram.ui.Components | — |
 | Diamond Hunt | `diamond_hunt` | 2 | add_menu_item, create_settings | android_utils, dynamic_proxy, find_class | — |
 | Dino Runner | `dinorunner` | 2 | add_menu_item, create_settings | android_utils, dynamic_proxy, find_class | — |
 | Disable Link Preview | `disable_link_preview` | 2 | add_on_send_message_hook, create_settings | android_utils | — |
 | Discord RPC | `discord_rpc` | 2 | create_settings | android.content, android.net, android_utils, find_class | — |
 | Emoji Parser | `emoji_parser` | 2 | add_on_send_message_hook, create_settings | android.content, android_utils | — |
-| Epic Games | `epicgames` | 2 | add_on_send_message_hook, create_settings | android_utils, org.telegram.ui.ActionBar | get_send_messages_helper |
+| Epic Games | `epicgames` | 2 | add_on_send_message_hook, create_settings | android_utils, org.telegram.ui.ActionBar | — |
 | exteraClean | `extera_clean` | 2 | add_menu_item, create_settings | android.content.res, android.graphics, android.graphics.drawable, android.text, android.util, android.view, android.widg | — |
-| exteraFetch | `shareui_efch` | 2 | add_on_send_message_hook, create_settings | android.app, android.content, android.content.res, android.graphics, android.graphics.drawable, android.net, android.os, | get_send_messages_helper |
+| exteraFetch | `shareui_efch` | 2 | add_on_send_message_hook, create_settings | android.app, android.content, android.content.res, android.graphics, android.graphics.drawable, android.net, android.os, | — |
 | exteraGit | `shareui_exteragit` | 2 | add_on_send_message_hook, create_settings | android_utils | — |
 | ExteraRSS | `ExteraRSS` | 2 | add_menu_item, create_settings | android.content, android.graphics, android.graphics.drawable, android.net, android.view, android.view.animation, android | — |
 | File Viewer & Editor | `file_viewer_editor_pg` | 2 | add_on_send_message_hook, create_settings | android.content, android.graphics, android.net, android.text, android.text.style, android.util, android.view, android.wi | — |
@@ -88,22 +90,21 @@
 | Fuck Now Playing | `fuck_now_playing` | 2 | — | dalvik.system, jclass | — |
 | Genius Lyrics | `genius_lyrics` | 2 | add_on_send_message_hook | android_utils, org.telegram.ui.ActionBar | — |
 | GitHubInfo | `githubinfo` | 2 | add_on_send_message_hook | android_utils | — |
-| Google Search | `google_search` | 2 | add_on_send_message_hook, create_settings | — | get_send_messages_helper |
 | GoogleThat | `googlethat` | 2 | create_settings | jclass | — |
 | Hide Proxy Sponsor | `hide_proxy_sponsor` | 2 | — | android_utils, dalvik.system | — |
 | HideShortcuts | `hide_shortcuts` | 2 | — | dalvik.system | — |
 | Icon Mover | `iconmover` | 2 | add_menu_item, create_settings | android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plugins.ui, find_class | — |
 | Icon Themer | `icon_themer_plugin` | 2 | add_on_send_message_hook, create_settings | android_utils, dalvik.system, dynamic_proxy, jclass | — |
-| ImageFX | `image_fx` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plugins.ui | get_send_messages_helper |
+| ImageFX | `image_fx` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plugins.ui | — |
 | Imitator | `imitator_plugin_enhanced` | 2 | add_on_send_message_hook | android_utils, find_class | — |
 | IP Info | `ipinfo_plugin` | 2 | add_on_send_message_hook | android_utils | — |
-| LastFM | `lastfm` | 2 | add_on_send_message_hook, create_settings | android_utils, org.telegram.ui.ActionBar | get_send_messages_helper |
+| LastFM | `lastfm` | 2 | add_on_send_message_hook, create_settings | android_utils, org.telegram.ui.ActionBar | — |
 | Local Gift Hider | `local_gift_hider` | 2 | — | jclass | — |
 | Local Tags | `message_tags` | 2 | add_menu_item, create_settings | android.graphics, android.os, android.view, android.widget, org.telegram.ui, org.telegram.ui.Components | Custom, SimpleSettingFactory |
 | Local_Chat_Cleaner | `local_chat_cleaner` | 2 | add_hook, add_menu_item, create_settings, on_update_hook | android_utils, org.telegram.ui.ActionBar | get_connections_manager |
-| Media Downloader | `downloader` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.content, android.net, android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plugins.ui | get_media_data_controller, send_audio, send_video |
+| Media Downloader | `downloader` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.content, android.net, android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plugins.ui | get_media_data_controller |
 | MediaUPL | `mediaupl` | 2 | add_menu_item, create_settings | android.content, android.graphics, android.widget, android_utils | — |
-| memeframe | `meme_ramka_tiptop` | 2 | add_on_send_message_hook | android_utils, find_class | send_photo |
+| memeframe | `meme_ramka_tiptop` | 2 | add_on_send_message_hook | android_utils, find_class | — |
 | Memory Match | `memorymatch` | 2 | add_menu_item | android_utils, dynamic_proxy, find_class | — |
 | Memory Monitor Pro | `memory_monitor_pro` | 2 | create_settings | android.content, android.text, android.text.method, android.view, android.widget, android_utils, com.exteragram.messenge | — |
 | Message Analyzer | `MessageAnalyzer` | 2 | add_on_send_message_hook, create_settings | android.content, android.net, android_utils | get_connections_manager |
@@ -116,36 +117,35 @@
 | Motion Blur | `motion_blur_fx` | 2 | create_settings | android.os, jclass | — |
 | Msg2HTML | `msg2html` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.content, android.content.pm, android.media, android.net, android_utils | — |
 | Murin Language | `murintranslator` | 2 | add_on_send_message_hook, create_settings | android_utils | — |
-| Music Downloader | `music_dl` | 2 | add_menu_item, add_on_send_message_hook, create_settings | — | send_audio |
 | Music Stats | `music_stats_v2` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.content, android.net, android.os, android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plug | — |
 | nanoCL | `nanoCL` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.view, android.widget, android_utils | — |
-| NoForwardLimit | `zwyNoForwardLimit` | 2 | add_menu_item, add_on_send_message_hook | android.os, android_utils, dalvik.system, jclass | get_send_messages_helper |
+| NoForwardLimit | `zwyNoForwardLimit` | 2 | add_menu_item, add_on_send_message_hook | android.os, android_utils, dalvik.system, jclass | — |
 | Oneline | `oneline` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.graphics, android.graphics.drawable, android.view, android.widget, android_utils, dynamic_proxy | — |
-| osu! Search | `osu_mur_stats` | 2 | add_on_send_message_hook, create_settings | android.os, android_utils | get_send_messages_helper |
+| osu! Search | `osu_mur_stats` | 2 | add_on_send_message_hook, create_settings | android.os, android_utils | — |
 | Own Messages Deleter | `msgsDeleter` | 2 | add_menu_item | android_utils, org.telegram.ui.ActionBar | get_connections_manager |
 | OzonSearch | `ozonsearch_ozon_420` | 2 | add_on_send_message_hook, create_settings | android_utils, jclass | — |
-| Palette Generator | `ppg` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.widget, android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plugins.ui, org.telegram.ui.Ac | get_send_messages_helper |
+| Palette Generator | `ppg` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.widget, android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plugins.ui, org.telegram.ui.Ac | — |
 | Paranoia | `paranoia` | 2 | add_on_send_message_hook | android_utils | — |
 | Pause Voices | `pause_voices` | 2 | create_settings | android.util, jclass | — |
 | Pill Stats.FM | `pill_stats_fm` | 2 | create_settings | android_utils, dalvik.system, find_class | — |
 | Ping | `ping` | 2 | add_on_send_message_hook | android.os | — |
 | Ping-Pong | `ping_pong` | 2 | add_menu_item, create_settings | android.content, android_utils, dynamic_proxy, find_class | — |
 | PixelArt | `pixel_art` | 2 | add_on_send_message_hook | android_utils, dynamic_proxy, find_class | — |
-| Playlist Downloader | `playlist_downloader` | 2 | add_menu_item, create_settings | android_utils, dynamic_proxy, find_class | get_file_loader, get_notification_center |
+| Playlist Downloader | `playlist_downloader` | 2 | add_menu_item, create_settings | android_utils, dynamic_proxy, find_class | — |
 | Plugin Commands Scanner | `plugins_command_scanner` | 2 | create_settings | dynamic_proxy, jclass | — |
-| Plugin Share | `plugin_share` | 2 | create_settings | android.os, android_utils, dynamic_proxy, jclass | send_document |
-| Plugins Manager | `qmrrchh_plugins_manager` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android_utils, com.exteragram.messenger.plugins, dynamic_proxy, org.telegram.ui.ActionBar | get_file_loader |
+| Plugin Share | `plugin_share` | 2 | create_settings | android.os, android_utils, dynamic_proxy, jclass | — |
+| Plugins Manager | `qmrrchh_plugins_manager` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android_utils, com.exteragram.messenger.plugins, dynamic_proxy, org.telegram.ui.ActionBar | — |
 | Plugins Tab | `plugstonav` | 2 | — | jclass | — |
 | Pokédex | `pokedex` | 2 | add_on_send_message_hook, create_settings | android_utils | — |
 | Post Assistant | `post_assistant` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plugins.ui, find_class | — |
 | Protect Filter | `protect_filter` | 2 | add_hook, create_settings, on_update_hook | android.app, android.content, android.net, android.os, android.view, android.widget, android_utils, dynamic_proxy | — |
 | Python Interpreter | `python_interpreter` | 2 | add_on_send_message_hook, create_settings | android.os, android_utils | — |
-| QR Generator | `qrcode` | 2 | add_on_send_message_hook, create_settings | android_utils, org.telegram.ui.ActionBar | get_send_messages_helper |
+| QR Generator | `qrcode` | 2 | add_on_send_message_hook, create_settings | android_utils, org.telegram.ui.ActionBar | — |
 | QuoteReply | `quoteReply` | 2 | add_on_send_message_hook, create_settings | jclass, org.telegram.ui | — |
 | Radio Station | `radio_station` | 2 | add_on_send_message_hook, create_settings | android.media, android_utils | — |
 | re:extera v2 | `re_extera_dex` | 2 | create_settings | android.app, dalvik.system, find_class, org.telegram.ui | — |
 | Read All | `readall` | 2 | add_menu_item | — | get_messages_storage |
-| Real Metadata | `real_metadata` | 2 | add_on_send_message_hook, create_settings | android_utils, jclass | get_file_loader |
+| Real Metadata | `real_metadata` | 2 | add_on_send_message_hook, create_settings | android_utils, jclass | — |
 | rekvplug | `requisites_sender` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plugins.ui | — |
 | Remind | `remind` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.util, android.widget, android_utils, jclass | — |
 | Replacing Characters | `ReplacingCharacters` | 2 | add_on_send_message_hook, create_settings | android.content, android_utils | — |
@@ -157,13 +157,13 @@
 | Sherlock Menu Integration | `sherlock_menu_integration` | 2 | add_menu_item | android_utils | — |
 | Shortcuts | `shortcuts` | 2 | add_menu_item, create_settings | android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plugins.ui, dynamic_proxy, jclass | — |
 | Simple photo link | `shareui_x0` | 2 | add_on_send_message_hook, create_settings | android_utils | — |
-| SlashVoice — быстрые голосовые | `slashvoice` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.widget, android_utils | get_file_loader, send_audio |
-| Smart Downloader | `smartdowloader_plugin` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.content, android.media, android.os, android.provider, android_utils | send_video |
+| SlashVoice — быстрые голосовые | `slashvoice` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.widget, android_utils | — |
+| Smart Downloader | `smartdowloader_plugin` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.content, android.media, android.os, android.provider, android_utils | — |
 | SmartNotifs | `SmartNotifs` | 2 | add_on_send_message_hook, create_settings, on_update_hook | android.app, android.content, android_utils, find_class | — |
 | Spam Collapse | `spam_collapse` | 2 | create_settings | dalvik.system | — |
 | SpeedTest | `speedtest` | 2 | add_on_send_message_hook, create_settings | android_utils | — |
-| SQL Viewer | `sql_viewer` | 2 | add_on_send_message_hook, create_settings | android_utils | get_file_loader |
-| Steam | `steam` | 2 | add_on_send_message_hook, create_settings | android.app, android.content, android.graphics, android.os, android_utils, org.telegram.ui.ActionBar | get_send_messages_helper |
+| SQL Viewer | `sql_viewer` | 2 | add_on_send_message_hook, create_settings | android_utils | — |
+| Steam | `steam` | 2 | add_on_send_message_hook, create_settings | android.app, android.content, android.graphics, android.os, android_utils, org.telegram.ui.ActionBar | — |
 | Sudoku | `Sudoku` | 2 | add_menu_item | android_utils, dynamic_proxy, find_class | — |
 | Text Animation | `text_animation` | 2 | create_settings | android_utils, dynamic_proxy, jclass | Custom, SimpleSettingFactory |
 | Text Animation (fork) | `text_animation_private_let` | 2 | create_settings | android_utils, dynamic_proxy, jclass | Custom |
@@ -171,22 +171,22 @@
 | TG LinkKit | `tg_linkkit` | 2 | add_menu_item, create_settings | android.graphics.drawable, android.util, android.view, android.widget, android_utils, jclass, org.telegram.ui.ActionBar | — |
 | TheLooker | `TheLooker` | 2 | — | dalvik.system, jclass | — |
 | Tic-Tac-Toe | `tictactoe` | 2 | add_menu_item | android_utils, dynamic_proxy, find_class | — |
-| Tiktokframe | `tiktokframe` | 2 | add_on_send_message_hook, create_settings | android_utils | get_send_messages_helper, send_photo |
+| Tiktokframe | `tiktokframe` | 2 | add_on_send_message_hook, create_settings | android_utils | — |
 | Time Nickname | `time_nickname` | 2 | create_settings | android_utils | — |
 | Tomato bom | `tomato_bom` | 2 | add_menu_item, create_settings | android_utils, dynamic_proxy, find_class | — |
 | Top Reaction Finder | `reaction_finder` | 2 | add_menu_item, create_settings | android.app, android.graphics.drawable, android.os, android.text, android.view, android.widget, android_utils, org.teleg | — |
 | Undo Send | `undo_send` | 2 | add_on_send_message_hook, create_settings | android.text, android_utils, org.telegram.ui.Components | — |
 | UserName-In-Name | `uname-in-name` | 2 | create_settings | android.util, android.webkit, android_utils, dalvik.system, dynamic_proxy, org.telegram.ui.ActionBar | — |
-| Voice Collector | `voice_collector` | 2 | add_on_send_message_hook, create_settings | android.content, android.media, android.net, android.os, android.view, android.widget, android_utils, com.exteragram.mes | send_audio |
+| Voice Collector | `voice_collector` | 2 | add_on_send_message_hook, create_settings | android.content, android.media, android.net, android.os, android.view, android.widget, android_utils, com.exteragram.mes | — |
 | Weather | `weather` | 2 | add_on_send_message_hook, create_settings | android_utils, org.telegram.ui.ActionBar | — |
 | Wide Posts | `wide_posts` | 2 | — | jclass | — |
-| Wikipedia Search | `wiki_search` | 2 | add_on_send_message_hook, create_settings | android_utils | get_send_messages_helper |
+| Wikipedia Search | `wiki_search` | 2 | add_on_send_message_hook, create_settings | android_utils | — |
 | Xiaomi Fastboot ROM fetcher | `xiaomiotaprober` | 2 | add_on_send_message_hook | android_utils | — |
-| Анализ локальной БД | `local_db_analysis` | 2 | add_on_send_message_hook, create_settings | android_utils | get_messages_storage, send_document |
+| Анализ локальной БД | `local_db_analysis` | 2 | add_on_send_message_hook, create_settings | android_utils | get_messages_storage |
 | Гадание на картах | `card_reading` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android.app, android.graphics, android.graphics.drawable, android.view, android.webkit, android.widget, android_utils | — |
-| Демотиватор | `demotivator_ar34` | 2 | add_on_send_message_hook, create_settings | android_utils, org.telegram.ui.ActionBar | get_send_messages_helper |
+| Демотиватор | `demotivator_ar34` | 2 | add_on_send_message_hook, create_settings | android_utils, org.telegram.ui.ActionBar | — |
 | Дневник Микото | `mikoto_nikki` | 2 | add_menu_item | android.graphics, android.os, android.view, android.widget, android_utils, dynamic_proxy, find_class | — |
-| Няшности | `nyashnosti` | 2 | add_on_send_message_hook, create_settings | android.view, android_utils, dynamic_proxy, org.telegram.ui.ActionBar | send_photo, send_video |
+| Няшности | `nyashnosti` | 2 | add_on_send_message_hook, create_settings | android.view, android_utils, dynamic_proxy, org.telegram.ui.ActionBar | — |
 | Плагины в меню | `plugin_drawer` | 2 | add_menu_item, create_settings | android.widget, android_utils, com.exteragram.messenger.plugins | — |
 | Продвинутый ластик | `remover` | 2 | add_menu_item, add_on_send_message_hook, create_settings | android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plugins.ui, find_class | — |
 | Прослушать сообщение | `listen_message_tts` | 2 | add_menu_item | android_utils, dynamic_proxy, find_class | — |
@@ -197,7 +197,7 @@
 | 𝖳𝖺𝖻 𝖢𝗎𝗌𝗍𝗈𝗆𝗂𝗓𝖾 | `tabCustom` | 2 | add_on_send_message_hook | android_utils, jclass | — |
 | 16 Accounts | `accounts_limit_16` | 3 | — | MethodHook, hook_all_methods, find_class | — |
 | 3D Cubes | `kubicki` | 3 | add_menu_item | MethodHook, hook_method, android.content, android.graphics, android.graphics.drawable, android.os, android.view, android | — |
-| [FORK] Quotify+ | `quotify_plus` | 3 | add_menu_item, add_on_send_message_hook, create_settings | MethodHook, hook_method, android.animation, android.app, android.content, android.graphics, android.graphics.drawable, a | get_send_messages_helper |
+| [FORK] Quotify+ | `quotify_plus` | 3 | add_menu_item, add_on_send_message_hook, create_settings | MethodHook, hook_method, android.animation, android.app, android.content, android.graphics, android.graphics.drawable, a | — |
 | aartzz's re:extera | `re_extera_loader` | 3 | create_settings | MethodHook, android.app, dalvik.system, dynamic_proxy, find_class, org.telegram.ui | — |
 | Account Unread Badge | `shareui_accountunread` | 3 | — | MethodHook, hook_all_methods, android.graphics, android.graphics.drawable, android.view, android.widget, android_utils,  | — |
 | AdBlock | `AdBlock` | 3 | add_hook, pre_request_hook | MethodHook, hook_method, android_utils, find_class | — |
@@ -214,7 +214,7 @@
 | Better Search | `shareui_bettersearch` | 3 | create_settings | MethodHook, hook_all_methods, hook_method, android.content, android.net, android.os, android_utils, com.exteragram.messe | — |
 | Big Reactions | `big_reactions` | 3 | — | MethodHook, hook_all_methods, find_class | — |
 | BooruSearch | `rule34_search` | 3 | add_on_send_message_hook, create_settings | MethodHook, hook_method, android.util, android.view, android.widget, android_utils, com.exteragram.messenger.plugins.mod | — |
-| Cactus Export | `cactus_export` | 3 | add_menu_item, add_on_send_message_hook, create_settings | MethodHook, hook_method, android.graphics.PorterDuff, android.graphics.PorterDuffColorFilter, android_utils, androidx.co | send_document |
+| Cactus Export | `cactus_export` | 3 | add_menu_item, add_on_send_message_hook, create_settings | MethodHook, hook_method, android.graphics.PorterDuff, android.graphics.PorterDuffColorFilter, android_utils, androidx.co | — |
 | Caption Fix | `caption_fix` | 3 | — | MethodHook, hook_all_methods, find_class | — |
 | Centered header | `centered_header` | 3 | — | MethodHook, MethodReplacement, hook_all_constructors, hook_all_methods, find_class | — |
 | Channel Post Auto-Read | `channel_autoread` | 3 | add_hook, add_menu_item, create_settings, on_update_hook, on_updates_hook | MethodHook, hook_method, android_utils | — |
@@ -231,7 +231,7 @@
 | Custom FAB | `custom_fab` | 3 | add_hook, create_settings | hook_method, android.os, android.view, android_utils, com.exteragram.messenger.plugins.ui, find_class, org.telegram.ui | — |
 | Custom Header | `custom_chats_title` | 3 | create_settings | MethodHook, hook_all_methods, android.content, android.net, android.text, android_utils, find_class, org.telegram.ui | — |
 | Custom Profile | `custom_profile` | 3 | create_settings | MethodHook, hook_all_methods, android.app, android.content, android.graphics, android.graphics.drawable, android.net, an | Custom, SimpleSettingFactory |
-| CuteMessages | `cutemessagesenhanced` | 3 | add_hook, add_menu_item, add_on_send_message_hook, create_settings, on_update_hook, post_request_hook | MethodHook, hook_all_methods, hook_method, android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plu | get_send_messages_helper |
+| CuteMessages | `cutemessagesenhanced` | 3 | add_hook, add_menu_item, add_on_send_message_hook, create_settings, on_update_hook, post_request_hook | MethodHook, hook_all_methods, hook_method, android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plu | — |
 | Delete From Gallery | `delete_from_gallery` | 3 | — | MethodHook, hook_method, android.content, android.os, android.provider, android_utils, org.telegram.ui.Components | — |
 | disable profile playlist autoplay | `no_profile_autoplay` | 3 | — | MethodHook, hook_method, find_class | — |
 | Doc Viewer | `doc_viewer` | 3 | create_settings | MethodHook, hook_method, android_utils, dynamic_proxy, find_class, jclass | — |
@@ -240,7 +240,7 @@
 | DragnDrop Send | `direct_drop_send` | 3 | — | MethodHook, hook_all_methods, android.view, android_utils, dynamic_proxy, find_class | — |
 | Dynamic Backgrounds | `dynamic_backgrounds` | 3 | add_on_send_message_hook, create_settings | MethodHook, hook_all_methods, hook_method, android.content, android.graphics, android.graphics.drawable, android.locatio | — |
 | Easy Shortcuts | `EasyShortcuts` | 3 | create_settings | MethodHook, hook_all_constructors, hook_method, android.content, android.content.res, android.os, android.widget, androi | — |
-| Emoji Downloader | `emoji_downloader` | 3 | — | MethodHook, hook_method, android_utils, dynamic_proxy, find_class, org.telegram.ui.ActionBar | get_file_loader |
+| Emoji Downloader | `emoji_downloader` | 3 | — | MethodHook, hook_method, android_utils, dynamic_proxy, find_class, org.telegram.ui.ActionBar | — |
 | EndlessFoldersScroll | `endlessFoldersScroll` | 3 | create_settings | MethodReplacement, hook_method, android_utils, jclass | — |
 | Enhanced Text Toolbar | `enhanced_text_toolbar` | 3 | create_settings | MethodHook, hook_method, android, android.content, android.graphics, android.graphics.drawable, android.os, android.util | — |
 | exitFy | `exitfy` | 3 | add_menu_item, create_settings | MethodHook, hook_method, android.content, android.net, android.os, android.widget, android_utils, find_class, jclass, or | — |
@@ -253,7 +253,7 @@
 | ForceEdge2Edge | `forceedge2edge` | 3 | — | MethodReplacement, hook_method, find_class | — |
 | Foreground service | `shareui_fservice` | 3 | create_settings | MethodHook, hook_all_methods, hook_method, android.animation, android.app, android.content, android.graphics, android.gr | get_connections_manager |
 | Forward Date | `forward_date` | 3 | — | MethodHook, hook_all_methods, android_utils, find_class | — |
-| Forward Pro | `forward_pro` | 3 | create_settings | MethodHook, hook_all_methods, hook_method, android_utils, dynamic_proxy, find_class, jclass | send_document, send_photo, send_video |
+| Forward Pro | `forward_pro` | 3 | create_settings | MethodHook, hook_all_methods, hook_method, android_utils, dynamic_proxy, find_class, jclass | — |
 | Genius extension for Reach Text | `lyrics_genius` | 3 | — | MethodHook, android_utils, org.telegram.ui | — |
 | Gift ID | `gift_id` | 3 | — | MethodHook, hook_method, android.content, android.view, android_utils, dynamic_proxy, jclass, org.telegram.ui.Components | — |
 | Global Fonts | `mnd_global_sf_font` | 3 | create_settings | MethodHook, hook_all_methods, android.app, android.content, android_utils, dalvik.system, dynamic_proxy, find_class, jcl | — |
@@ -265,7 +265,7 @@
 | Hide System Notifications | `hide_system_notifications` | 3 | create_settings | MethodHook, hook_all_methods, find_class | — |
 | Hide the chat | `hidethechat` | 3 | add_menu_item, add_on_send_message_hook, create_settings | hook_method, android.widget, android_utils | — |
 | Hook Inspector | `hook_inspector` | 3 | add_menu_item, create_settings | MethodHook, hook_method, android_utils, dynamic_proxy, find_class | — |
-| ImageFX Ultimate | `image_fx_fork` | 3 | add_menu_item, create_settings | MethodHook, hook_method, android.util, android_utils, com.exteragram.messenger.plugins, dynamic_proxy, find_class, jclas | get_send_messages_helper |
+| ImageFX Ultimate | `image_fx_fork` | 3 | add_menu_item, create_settings | MethodHook, hook_method, android.util, android_utils, com.exteragram.messenger.plugins, dynamic_proxy, find_class, jclas | — |
 | In-App Notifications | `in_app_notifications` | 3 | create_settings | MethodHook, MethodReplacement, hook_all_methods, hook_method, android.graphics.drawable, android.os, android.text, andro | get_messages_storage |
 | Input Line | `chatInputLines` | 3 | create_settings | hook_method, find_class | — |
 | Invisible TikTok | `itt` | 3 | add_hook, add_on_send_message_hook, create_settings, on_update_hook, on_updates_hook | MethodHook, hook_all_methods, hook_method, android.net, android_utils, dynamic_proxy, find_class | — |
@@ -285,10 +285,10 @@
 | Log Quote | `log_quote` | 3 | create_settings | MethodHook, hook_method, android.view, android.widget, android_utils, dynamic_proxy, find_class, jclass, org.telegram.ui | — |
 | LyricsPlus | `whyfantiq_lyricsplus_plugin` | 3 | create_settings | MethodHook, hook_method, android.animation, android.app, android.content, android.graphics, android.graphics.drawable, a | get_media_controller |
 | MAX Tab | `etg_max` | 3 | — | MethodHook, hook_all_methods, hook_method, android_utils, jclass | — |
-| Media Folders | `media_folders` | 3 | create_settings | MethodHook, hook_method, android.content, android.content.res, android.graphics, android.graphics.drawable, android.text | send_document |
+| Media Folders | `media_folders` | 3 | create_settings | MethodHook, hook_method, android.content, android.content.res, android.graphics, android.graphics.drawable, android.text | — |
 | Media Glow | `media_glow` | 3 | create_settings | MethodHook, hook_method, android.graphics, android.view, android_utils, find_class | — |
-| Media Transformer | `media_transformer_ecubz` | 3 | add_on_send_message_hook, create_settings | MethodHook, hook_method, android.graphics, android.media, android.widget, android_utils, com.exteragram.messenger.plugin | get_send_messages_helper |
-| Meme Library | `meme_library` | 3 | add_menu_item, create_settings | hook_method, android.animation, android.content, android.graphics, android.graphics.drawable, android.media, android.net | get_media_data_controller, send_document, send_photo |
+| Media Transformer | `media_transformer_ecubz` | 3 | add_on_send_message_hook, create_settings | MethodHook, hook_method, android.graphics, android.media, android.widget, android_utils, com.exteragram.messenger.plugin | — |
+| Meme Library | `meme_library` | 3 | add_menu_item, create_settings | hook_method, android.animation, android.content, android.graphics, android.graphics.drawable, android.media, android.net | get_media_data_controller |
 | Mention Blocker | `mention_blocker` | 3 | create_settings | MethodHook, hook_method, android.content, android.text, android.view, android.widget, jclass | — |
 | Meow Reply | `meow_reply` | 3 | add_on_send_message_hook, create_settings | hook_method, android_utils, find_class, jclass | — |
 | MiniApp DevTools | `miniapp_devtools` | 3 | create_settings | MethodHook, hook_all_constructors, hook_all_methods, android.webkit, android_utils | — |
@@ -305,9 +305,9 @@
 | No Call Confirmation | `NoCallConfirmation` | 3 | — | hook_method, android.app, android_utils, org.telegram.ui.Components.voip | — |
 | No Calls | `no_calls` | 3 | add_hook, create_settings, on_update_hook, on_updates_hook, post_request_hook, pre_request_hook | MethodReplacement, hook_all_methods, android_utils, find_class | — |
 | No Color Button | `NoColorButton` | 3 | — | hook_method, android_utils | — |
-| Notch Fix | `fix_endpoint_gooey` | 3 | add_on_send_message_hook, create_settings | MethodHook, hook_all_methods, hook_method, android_utils, find_class | send_document |
+| Notch Fix | `fix_endpoint_gooey` | 3 | add_on_send_message_hook, create_settings | MethodHook, hook_all_methods, hook_method, android_utils, find_class | — |
 | Notification Center | `notification_center` | 3 | add_menu_item, create_settings | MethodHook, hook_all_methods, hook_method, android.content, android.graphics, android.net, android.os, android.text, and | — |
-| nowMedia | `nowMediaRn` | 3 | add_menu_item, add_on_send_message_hook, create_settings | MethodHook, hook_method, android.app, android.content, android.media, android.net, android.view, android_utils, com.exte | get_send_messages_helper |
+| nowMedia | `nowMediaRn` | 3 | add_menu_item, add_on_send_message_hook, create_settings | MethodHook, hook_method, android.app, android.content, android.media, android.net, android.view, android_utils, com.exte | — |
 | Overlay Disabler | `overlay_disabler` | 3 | — | hook_method, find_class | — |
 | Pac-Man Archive Chance | `pacman_archive_chance` | 3 | create_settings | MethodHook, hook_all_methods, dynamic_proxy, find_class, jclass | SimpleSettingFactory |
 | Panic Passcode Pro | `panic_passcode_pro` | 3 | create_settings | MethodHook, hook_method, android.content, android.os, android.text, android.text.method, android.view, android.widget, j | — |
@@ -324,7 +324,7 @@
 | Proxy Sub | `proxy_sub` | 3 | — | MethodHook, hook_method, android_utils, dynamic_proxy, jclass | — |
 | PSTranslate | `plugin_settings_translate` | 3 | create_settings | MethodHook, hook_method, android.content.res, android.graphics, android.graphics.drawable, android.text, android.util, a | — |
 | QR Gallery | `qr_gallery` | 3 | create_settings | MethodHook, hook_all_methods, android_utils, dynamic_proxy, find_class, jclass | — |
-| QuantaHut | `quantahut` | 3 | add_menu_item, create_settings | MethodHook, hook_method, android.content, android.graphics.drawable, android.net, android.os, android.util, android.view | get_send_messages_helper |
+| QuantaHut | `quantahut` | 3 | add_menu_item, create_settings | MethodHook, hook_method, android.content, android.graphics.drawable, android.net, android.os, android.util, android.view | — |
 | Quick Note | `quick_note2` | 3 | add_menu_item, create_settings | MethodHook, hook_method, android_utils, find_class | — |
 | Quick Select | `quick_select` | 3 | create_settings | MethodHook, MethodReplacement, hook_all_methods, android_utils, find_class, jclass | — |
 | QuickCloseButton | `QuickCloseButton` | 3 | add_menu_item, create_settings | MethodHook, hook_all_methods, android.content, android.os, android.util, android.view, android_utils, dynamic_proxy | — |
@@ -337,12 +337,12 @@
 | Remove Flag Secure | `RFS` | 3 | — | MethodReplacement, hook_all_methods, hook_method, android.view, android_utils, find_class | — |
 | Rename Sessions | `rename_sessions` | 3 | — | hook_method, android.content.res, android.graphics, android.graphics.drawable, android.text, android_utils, find_class,  | — |
 | Replacing the text style | `TextReplacement` | 3 | create_settings | MethodHook, hook_method, android_utils, org.telegram.ui.Components | — |
-| reSwaga | `reswag` | 3 | add_hook, add_menu_item, add_on_send_message_hook, create_settings, post_request_hook | MethodHook, hook_method, android.content, android.graphics, android.net, android.view, android.widget, android_utils, co | get_messages_storage, get_send_messages_helper |
+| reSwaga | `reswag` | 3 | add_hook, add_menu_item, add_on_send_message_hook, create_settings, post_request_hook | MethodHook, hook_method, android.content, android.graphics, android.net, android.view, android.widget, android_utils, co | get_messages_storage |
 | Ripple Touch | `ripple_touch` | 3 | create_settings | MethodHook, hook_method, android_utils, find_class | — |
 | Round Enchancer | `reworked_camera_enhancer` | 3 | create_settings | MethodHook, hook_method, find_class | — |
 | Round Seekbar Pause Fix | `roundseekbarpausefix` | 3 | — | MethodHook, hook_all_methods, android.view, android_utils, find_class | — |
 | Round Videos Configurator | `Round_Videos_Configurator` | 3 | create_settings | hook_method, find_class | — |
-| Rounder | `rounder` | 3 | — | MethodHook, hook_all_constructors, hook_method, android.app, android.view, android_utils, dynamic_proxy, find_class, org | get_send_messages_helper, send_video |
+| Rounder | `rounder` | 3 | — | MethodHook, hook_all_constructors, hook_method, android.app, android.view, android_utils, dynamic_proxy, find_class, org | — |
 | RVCE | `camera_enhancer` | 3 | create_settings | MethodHook, hook_all_methods, hook_method, dalvik.system, dynamic_proxy, find_class, jclass | — |
 | Search Bar Control | `search_bar_control` | 3 | create_settings | MethodHook, hook_all_methods, android.graphics, android.graphics.drawable, android.net, find_class | — |
 | Search+ | `search_plus` | 3 | add_menu_item | MethodHook, hook_method, android.os, android.widget, android_utils, jclass, org.telegram.ui, org.telegram.ui.ActionBar,  | — |
@@ -356,7 +356,7 @@
 | Smart Sender | `smart_sender` | 3 | create_settings | MethodHook, hook_method, android.graphics, android.os, android.view, android.widget, android_utils, dynamic_proxy, org.t | — |
 | Sorter+ | `sorter_plus` | 3 | — | MethodHook, hook_method, android.graphics, android.graphics.drawable, android.text, android.text.method, android.text.st | — |
 | Square Liquid Glass | `square_liquid_glass` | 3 | create_settings | MethodHook, hook_method, android_utils, find_class | — |
-| Status Adder | `status_adder` | 3 | add_menu_item, create_settings | hook_all_methods, android.graphics, android.util, android.view, android.widget, android_utils, find_class, jclass, org.t | get_connections_manager, get_notification_center |
+| Status Adder | `status_adder` | 3 | add_menu_item, create_settings | hook_all_methods, android.graphics, android.util, android.view, android.widget, android_utils, find_class, jclass, org.t | get_connections_manager |
 | Stella | `stella` | 3 | add_on_send_message_hook, create_settings | MethodHook, hook_all_methods, android.content, android.graphics, android.net, android.view, android.widget, android_util | — |
 | Sticker Hints | `sticker_hints_ecubz` | 3 | add_menu_item, add_on_send_message_hook, create_settings | MethodHook, hook_all_methods, android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plugins.ui, dyna | — |
 | Streaks | `tg-streaks` | 3 | add_menu_item, create_settings | MethodHook, hook_all_methods, android.content, android.graphics, android.net, android.os, android.util, android.webkit,  | — |
@@ -366,28 +366,28 @@
 | Text Toolbar | `text_toolbar` | 3 | create_settings | MethodHook, hook_method, android.content, android.graphics, android.text, android.util, android.view, android.widget, an | — |
 | Todo List | `todo_list` | 3 | add_menu_item, create_settings | MethodHook, hook_method, android.content.res, android.graphics, android.graphics.drawable, android.text, android.text.st | — |
 | Transcriber | `whisper_transcribe` | 3 | create_settings | MethodHook, MethodReplacement, hook_method, android.content, android.net, android_utils, find_class | — |
-| Translatica | `translatica` | 3 | add_menu_item, add_on_send_message_hook, create_settings | MethodHook, MethodReplacement, hook_all_methods, hook_method, android.content, android.content.res, android.graphics.dra | get_send_messages_helper |
+| Translatica | `translatica` | 3 | add_menu_item, add_on_send_message_hook, create_settings | MethodHook, MethodReplacement, hook_all_methods, hook_method, android.content, android.content.res, android.graphics.dra | — |
 | TranslatorPlus | `translatorplus` | 3 | add_on_send_message_hook, create_settings | MethodHook, MethodReplacement, hook_all_methods, hook_method, android_utils, jclass | — |
-| UiTweaks | `ui_tweaks` | 3 | add_hook, add_on_send_message_hook, create_settings, pre_request_hook | MethodHook, MethodReplacement, hook_all_methods, hook_method, android.content, android.graphics, android.graphics.drawab | Custom, get_connections_manager, get_messages_storage, get_notification_center, get_send_messages_helper |
+| UiTweaks | `ui_tweaks` | 3 | add_hook, add_on_send_message_hook, create_settings, pre_request_hook | MethodHook, MethodReplacement, hook_all_methods, hook_method, android.content, android.graphics, android.graphics.drawab | Custom, get_connections_manager, get_messages_storage |
 | Unlim favorite stickers | `favstickers` | 3 | — | MethodHook, hook_method, android_utils, find_class, jclass | — |
 | Unlimited GIFs | `Unlimited_GIFs` | 3 | — | MethodHook, MethodReplacement, hook_all_constructors, hook_method, android_utils, find_class, jclass | — |
 | Unlimited Pins | `misha_unlimited_pins` | 3 | add_hook, create_settings, on_update_hook, post_request_hook, pre_request_hook | MethodHook, hook_method, android_utils, com.exteragram.messenger.plugins, jclass | — |
 | Unread Summary | `unread_summary` | 3 | create_settings | hook_method, android.content, android.content.res, android.graphics, android.graphics.drawable, android.net, android.tex | — |
 | UserInfoSaver | `user_info_saver` | 3 | — | MethodHook, MethodReplacement, jclass | — |
-| UtilitiesPro | `utilities_pro` | 3 | add_hook, create_settings, pre_request_hook | MethodHook, MethodReplacement, hook_method, android.content, android.os, android.view, android_utils, androidx.core.cont | get_file_loader |
+| UtilitiesPro | `utilities_pro` | 3 | add_hook, create_settings, pre_request_hook | MethodHook, MethodReplacement, hook_method, android.content, android.os, android.view, android_utils, androidx.core.cont | — |
 | Vanguard | `vanguard` | 3 | add_hook, add_menu_item, add_on_send_message_hook, create_settings, on_update_hook | MethodHook, hook_method, android.animation, android.content, android.graphics, android.graphics.drawable, android.text,  | — |
 | Vanilla Music Player | `shareui_vanillamusicplayer` | 3 | — | MethodReplacement, hook_method, find_class | — |
 | Voice Changer (Rust DSP) | `voice_changer_rust` | 3 | add_menu_item, create_settings | MethodHook, hook_method, android_utils, dynamic_proxy, find_class, jclass | — |
 | Voice Changer Pro | `voice_changer_pro` | 3 | add_menu_item, create_settings | MethodHook, hook_all_methods, hook_method, android_utils, dynamic_proxy, find_class, jclass | — |
 | Voice Changer RT | `voice_changer_rt` | 3 | add_menu_item, create_settings | MethodHook, hook_method, android_utils, dynamic_proxy, find_class, jclass | — |
 | Voice Relay | `voice_relay` | 3 | create_settings | MethodHook, hook_all_methods, android.content, android_utils, find_class, jclass | — |
-| Voice Search Pro v3 | `voice_search_pro_v3` | 3 | — | MethodHook, hook_all_methods, android_utils, dynamic_proxy, find_class, jclass | get_media_data_controller, get_notification_center |
+| Voice Search Pro v3 | `voice_search_pro_v3` | 3 | — | MethodHook, hook_all_methods, android_utils, dynamic_proxy, find_class, jclass | get_media_data_controller |
 | Voice Timing | `voice_timing` | 3 | add_on_send_message_hook, create_settings | hook_method, android_utils, dynamic_proxy, find_class, jclass | — |
 | VoiceChanger | `voice_changer` | 3 | add_menu_item, create_settings | hook_method, android_utils, com.exteragram.messenger.plugins, com.exteragram.messenger.plugins.ui, find_class | — |
 | Volume Scroll | `volume_scroll` | 3 | create_settings | MethodHook, hook_all_methods, android_utils, find_class, jclass | — |
 | WS-Bypass | `wsbypass` | 3 | add_menu_item, create_settings | MethodHook, hook_all_methods, android.content, android.net, android_utils, dynamic_proxy, find_class, jclass, org.telegr | — |
-| X-Assist | `x_assist` | 3 | add_menu_item, add_on_send_message_hook, create_settings, on_update_hook | MethodHook, MethodReplacement, hook_method, android.content, android.graphics, android.graphics.drawable, android.net, a | send_audio, send_document, send_photo |
-| ZwyLib | `zwylib` | 3 | add_on_send_message_hook, create_settings | MethodHook, MethodReplacement, android.content, android.os, android.text, android.util, android.view, android.widget, an | Custom, get_file_loader, get_media_data_controller, get_notification_center |
+| X-Assist | `x_assist` | 3 | add_menu_item, add_on_send_message_hook, create_settings, on_update_hook | MethodHook, MethodReplacement, hook_method, android.content, android.graphics, android.graphics.drawable, android.net, a | — |
+| ZwyLib | `zwylib` | 3 | add_on_send_message_hook, create_settings | MethodHook, MethodReplacement, android.content, android.os, android.text, android.util, android.view, android.widget, an | Custom, get_media_data_controller |
 | Анимированные касания | `animtou` | 3 | add_menu_item, create_settings | MethodHook, hook_method, android.graphics, android.os, android.view, android_utils, com.exteragram.messenger.preferences | Custom |
 | Анти-бот-Инлайн 🥷 | `anti_via_bot` | 3 | — | MethodHook, hook_method, android_utils, dynamic_proxy, find_class | — |
 | День недели | `etg_weekday` | 3 | create_settings | MethodHook, hook_all_methods, jclass | — |

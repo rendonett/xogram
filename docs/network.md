@@ -6,8 +6,6 @@
 
 | Адрес | Кто | Когда | Зачем |
 |---|---|---|---|
-| `update.ayugram.one/rc/current/desktop2` | AyuGram `RCManager` | при старте и **каждый час** | удалённый конфиг: списки разработчиков/официальных каналов для бейджей |
-| `api.exteragram.app/api/v1/profiles/compact` | AyuGram `RCManager` | вместе с конфигом | бейджи exteraGram-профилей |
 | `cdn.jsdelivr.net/gh/AyuGram/Languages…` | AyuGram `ayu_lang` | при старте / смене языка | переводы строк AyuGram |
 | `translate-pa.googleapis.com`, `translate.yandex.net` | переводчик AyuGram | только когда пользователь переводит текст | перевод сообщений |
 | `itunes.apple.com/search` | AyuGram (обложки музыки) | при проигрывании музыки | поиск обложек |
@@ -16,10 +14,14 @@
 
 Сами плагины — произвольный Python-код и могут ходить куда угодно (`requests` и т.п.).
 
-## Если захочется отключить
+## Отключено в xogram
 
-- `RCManager` (часовой опрос серверов AyuGram) — `client/Telegram/SourceFiles/ayu/utils/rc_manager.cpp`,
-  запускается из `ayu/ayu_infra.cpp`. Без него пропадут бейджи разработчиков AyuGram/exteraGram.
+- **`RCManager`** (с 01.11.2026): AyuGram раз в час запрашивал `update.ayugram.one/rc/current/desktop2`
+  и `api.exteragram.app/api/v1/profiles/compact` — списки разработчиков, официальных каналов и
+  донатеров для бейджей. Вызов убран в `ayu/ayu_infra.cpp`, встроенные списки AyuGram в
+  `ayu/utils/rc_manager.cpp` очищены, ссылки `tg://support` / `tg://donate` (окно доната AyuGram)
+  больше не обрабатываются. Код бейджей остался — пригодится для своих бейджей xogram.
+
+## Что ещё можно отключить
+
 - Языковые пакеты AyuGram — `ayu/ayu_lang.cpp`; без них строки AyuGram останутся английскими.
-
-Решение за тобой — сейчас всё оставлено как в AyuGram.

@@ -254,6 +254,43 @@ get_notification_center(0).addObserver(fw, NotificationCenter.fileLoaded)
 host.file_loaded(0, 99, "/tmp/doc_99.ogg")
 assert loaded == [(NotificationCenter.fileLoaded, "doc_99.ogg", "doc_99.ogg")], loaded
 
+# --- SendMessagesHelper -------------------------------------------------------------------
+from client_utils import get_account_instance, get_send_messages_helper, send_message  # noqa: E402
+from org.telegram.messenger import SendMessagesHelper  # noqa: E402
+
+img = os.path.join(os.environ["XOGRAM_FAKE_DIR"], "pic.png")
+open(img, "wb").write(b"png")
+reply_mo = MessageObject.minimal(42, 7)
+fake.texts.clear()
+
+SendMessagesHelper.getInstance(1).sendMessage(SendMessagesHelper.SendMessageParams.of("hey", 42))
+assert fake.texts[-1] == (1, 42, "hey", b"", 0), fake.texts
+SendMessagesHelper.sendMessage(SendMessagesHelper.SendMessageParams.of("hi", 42, reply_mo))
+assert fake.texts[-1][2:] == ("hi", b"", 7), fake.texts
+
+photo = get_send_messages_helper(0).generatePhotoSizes(img, None)
+assert photo is not None and get_send_messages_helper(0).generatePhotoSizes("/nope", None) is None
+send_message({"peer": 42, "photo": photo, "path": img, "message": "cap"})
+assert fake.texts[-1] == (0, 42, img, "cap", True), fake.texts
+send_message({"peer": 42, "photos": [photo], "message": "list"})
+assert fake.texts[-1] == (0, 42, img, "list", True), fake.texts
+
+# prepareSendingDocument: stable positional signature
+SendMessagesHelper.prepareSendingDocument(get_account_instance(2), img, img, None, "doc", "image/png",
+                                          42, reply_mo, None, None, None, None, True, 0)
+assert fake.texts[-1] == (2, 42, img, "doc", False), fake.texts
+# prepareSendingPhoto: two different historical overloads seen in plugins
+SendMessagesHelper.prepareSendingPhoto(get_account_instance(0), img, None, 42, reply_mo, None, None,
+                                       None, "p1", None, None, None, 0, None, True, 0)
+assert fake.texts[-1] == (0, 42, img, "p1", True), fake.texts
+SendMessagesHelper.prepareSendingPhoto(0, img, None, None, 43, None, None, None, None, None,
+                                       None, None, 0, None, None, True, 0, 0, False, "p2")
+assert fake.texts[-1] == (0, 43, img, "p2", True), fake.texts
+info = SendMessagesHelper.SendingMediaInfo()
+info.path, info.caption = img, "m"
+SendMessagesHelper.prepareSendingMedia(get_account_instance(0), [info], 44, None, None)
+assert fake.texts[-1] == (0, 44, img, "m", True), fake.texts
+
 # --- disable / uninstall ---------------------------------------------------------------
 assert host.set_enabled("ghost_test", False)
 assert host.pre_request(0, 4, typing.serialize()) is None

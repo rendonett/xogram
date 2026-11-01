@@ -22,10 +22,10 @@ XPOSED = {"hook_method", "hook_all_methods", "hook_all_constructors", "MethodHoo
 JAVA_INTEROP = {"find_class", "dynamic_proxy", "static_proxy", "jclass"}
 ANDROID_PREFIXES = ("android", "androidx", "org.telegram.ui", "dalvik", "com.exteragram",
                     "org.telegram.messenger.R")
-UNSUPPORTED_CALLS = {"send_photo", "send_document", "send_video", "send_audio",
-                     "get_contacts_controller", "get_media_data_controller",
+# Что пока не реализовано в xogram (send_*, SendMessagesHelper, FileLoader,
+# NotificationCenter, MessagesController уже есть — см. docs/plugins.md).
+UNSUPPORTED_CALLS = {"get_contacts_controller", "get_media_data_controller",
                      "get_connections_manager", "get_messages_storage",
-                     "get_send_messages_helper", "get_file_loader", "get_notification_center",
                      "get_media_controller", "get_download_controller", "SimpleSettingFactory",
                      "Custom", "FilesController"}
 HOOKS = {"add_on_send_message_hook", "add_hook", "add_menu_item", "create_settings",
