@@ -309,7 +309,7 @@ import time  # noqa: E402
 
 from xogram_runtime.catalog import catalog  # noqa: E402
 
-CAT_DIALOG = -1000000000000 - 4403807312
+CAT_DIALOG = -4403807312
 fake.input_peer = lambda acc, pid: (TL["TL_inputPeerChannel"](channel_id=4403807312, access_hash=5)
                                     .serialize() if pid == CAT_DIALOG else None)
 changes = []

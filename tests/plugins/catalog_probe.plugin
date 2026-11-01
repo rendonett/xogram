@@ -16,7 +16,7 @@ class CatalogProbe(BasePlugin):
 
     def probe(self):
         TL = schema().by_name
-        raw = native.impl.input_peer(0, -1000000000000 - CHANNEL)
+        raw = native.impl.input_peer(0, -CHANNEL)
         if not raw:
             self.log("PROBE no input peer: account is not in the chat or it is not loaded")
             return
