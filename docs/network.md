@@ -6,7 +6,6 @@
 
 | Адрес | Кто | Когда | Зачем |
 |---|---|---|---|
-| `cdn.jsdelivr.net/gh/AyuGram/Languages…` | AyuGram `ayu_lang` | при старте / смене языка | переводы строк AyuGram |
 | `translate-pa.googleapis.com`, `translate.yandex.net` | переводчик AyuGram | только когда пользователь переводит текст | перевод сообщений |
 | `itunes.apple.com/search` | AyuGram (обложки музыки) | при проигрывании музыки | поиск обложек |
 | `dpaste.com` | AyuGram | только по действию пользователя | выгрузка логов/текста |
@@ -22,6 +21,7 @@
   `ayu/utils/rc_manager.cpp` очищены, ссылки `tg://support` / `tg://donate` (окно доната AyuGram)
   больше не обрабатываются. Код бейджей остался — пригодится для своих бейджей xogram.
 
-## Что ещё можно отключить
-
-- Языковые пакеты AyuGram — `ayu/ayu_lang.cpp`; без них строки AyuGram останутся английскими.
+- **Переводы строк AyuGram** (с 01.11.2026): раньше при каждом запуске скачивались с
+  `cdn.jsdelivr.net/gh/AyuGram/Languages`. Теперь встроены в клиент
+  (`client/Telegram/Resources/qrc/xogram/langs`, 25 языков, источник и коммит — в `langs/SOURCE`).
+  Обновить: `./scripts/update-ayu-langs.sh [коммит]`.
