@@ -60,6 +60,19 @@ xogram запускает плагины exteraGram (`.plugin`, Python) чере
 |---|---|
 | `self.add_incoming_message_hook(priority=0)` + `on_incoming_message_hook(account, message)` | Каждое входящее сообщение (`TLRPC.Message`) из любого источника: новые и отредактированные, история чата, поиск, `getDifference`. `HookResult(strategy=MODIFY, message=...)` — изменить, `CANCEL` — скрыть. |
 | `self.remove_incoming_message_hook()` | Отписаться |
+| `MenuItemType.NOTES_MENU` | Пункт в меню «⋯» заметок; `on_click(ctx)` получает `path`, `title`, `text`, `selection`, `folder` открытой заметки |
+| `import xogram_notes` | `current()`, `insert(text)`, `replace_selection(text)`, `set_text(text)` (правки отменяются Ctrl+Z), `open_note(path)`, `list_notes()`, `read_note(path)`, `write_note(path, text)` |
+
+```python
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+import xogram_notes
+
+class Upper(BasePlugin):
+    def on_plugin_load(self):
+        self.add_menu_item(MenuItemData(
+            menu_type=MenuItemType.NOTES_MENU, text="UPPERCASE selection",
+            on_click=lambda ctx: xogram_notes.replace_selection(ctx["selection"].upper())))
+```
 
 Пример — [`plugins/anti_spoiler.plugin`](../plugins/anti_spoiler.plugin).
 
@@ -68,6 +81,12 @@ xogram запускает плагины exteraGram (`.plugin`, Python) чере
 в лог плагина (Plugins → плагин → Show log).
 
 ## Каталог плагинов
+
+**Автообновление**: через минуту после запуска и затем раз в 6 часов клиент проверяет каталог и
+сам ставит новые версии установленных плагинов (только опубликованные; когда каталог подписывает
+файлы — только подписанные). Выключенный плагин остаётся выключенным, обновлённые перечисляются
+во всплывающем сообщении. Переключатель — «Update installed plugins automatically» в окне каталога
+(`<папка данных>/catalog/settings.json`).
 
 Plugins → **Plugin catalog**. Список собирается из источников в
 `<данные>/xogram/catalog/sources.json` (без файла — только Telegram-тема xogram):
