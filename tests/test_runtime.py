@@ -308,6 +308,18 @@ import json  # noqa: E402
 import time  # noqa: E402
 
 from xogram_runtime.catalog import catalog  # noqa: E402
+from xogram_runtime import catalog as _catalog_module  # noqa: E402
+
+# The maintainer's key is built in: unsigned files are not published.
+assert _catalog_module.TRUSTED_KEYS == [
+    "5988625dc44be83d8c6e53b75fe02c41e94cdfda8788fe75f4d1a926f689d2fd"]
+assert catalog.enforced()
+# The tests below start with the older, admins-only catalog; the signature tests
+# configure their own keys.
+_built_in_keys = list(_catalog_module.TRUSTED_KEYS)
+_catalog_module.TRUSTED_KEYS.clear()
+catalog._trusted_cache = None
+assert not catalog.enforced()
 
 CAT_DIALOG = -4403807312
 fake.input_peer = lambda acc, pid: (TL["TL_inputPeerChannel"](channel_id=4403807312, access_hash=5)
