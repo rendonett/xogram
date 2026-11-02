@@ -372,6 +372,37 @@ respond(TL["TL_messages_channelMessages"](pts=1, count=1, messages=tl.ArrayList(
     users=tl.ArrayList()))
 assert len(fake.loads) == loads_before and host.catalog_state()["status"] == "ready"
 
+# automatic updates: a newer published version replaces the installed one
+toasts = []
+fake.toast = lambda text, kind="info": toasts.append(text)
+assert host.catalog_auto_update() is True          # on by default
+
+
+def refresh_cool(doc_id, version):
+    host.catalog_refresh(0)
+    respond(TL["TL_channels_channelParticipants"](count=1, participants=tl.ArrayList([
+        TL["TL_channelParticipant"](user_id=10, date=1)]), chats=tl.ArrayList(), users=tl.ArrayList()))
+    respond(TL["TL_messages_channelMessages"](pts=1, count=1, messages=tl.ArrayList([
+        doc_msg(30 + doc_id % 100, 10, doc_id, "cool.plugin")]), topics=tl.ArrayList(),
+        chats=tl.ArrayList(), users=tl.ArrayList()))
+    path = os.path.join(os.environ["XOGRAM_FAKE_DIR"], f"dl_{doc_id}.plugin")
+    open(path, "w").write(plugin_src("cool_plugin", version))
+    host.file_loaded(0, doc_id, path)
+
+
+host.set_enabled("cool_plugin", False)
+refresh_cool(507, "1.3")
+assert host.manager.plugins["cool_plugin"].version == "1.3", host.manager.plugins["cool_plugin"]
+assert not host.manager.plugins["cool_plugin"].enabled     # stays disabled
+assert toasts and "Cool_Plugin 1.3" in toasts[-1], toasts
+assert host.catalog_state()["items"][0]["action"] == "installed"
+assert host.catalog_auto_update(False) is False
+refresh_cool(508, "1.4")
+assert host.manager.plugins["cool_plugin"].version == "1.3"   # switched off: only offered
+assert host.catalog_state()["items"][0]["action"] == "update"
+host.catalog_auto_update(True)
+host.set_enabled("cool_plugin", True)
+
 # moderation: members' uploads wait for an admin's reply; a member sees only their own
 def text_msg(mid, sender, text, reply_to=0):
     return TL["TL_message"](id=mid, from_id=TL["TL_peerUser"](user_id=sender), date=mid,
