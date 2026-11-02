@@ -372,6 +372,86 @@ respond(TL["TL_messages_channelMessages"](pts=1, count=1, messages=tl.ArrayList(
     users=tl.ArrayList()))
 assert len(fake.loads) == loads_before and host.catalog_state()["status"] == "ready"
 
+# moderation: members' uploads wait for an admin's reply; a member sees only their own
+def text_msg(mid, sender, text, reply_to=0):
+    return TL["TL_message"](id=mid, from_id=TL["TL_peerUser"](user_id=sender), date=mid,
+                            peer_id=TL["TL_peerChannel"](channel_id=4403807312), message=text,
+                            reply_to=TL["TL_messageReplyHeader"](
+                                reply_to_msg_id=reply_to or 2, reply_to_top_id=2,
+                                forum_topic=True))
+
+
+def refresh_with(admins, messages):
+    host.catalog_refresh(0)
+    respond(TL["TL_channels_channelParticipants"](count=len(admins), participants=tl.ArrayList([
+        TL["TL_channelParticipant"](user_id=a, date=1) for a in admins]), chats=tl.ArrayList(),
+        users=tl.ArrayList()))
+    respond(TL["TL_messages_channelMessages"](pts=1, count=len(messages), messages=tl.ArrayList(
+        messages), topics=tl.ArrayList(), chats=tl.ArrayList(), users=tl.ArrayList([
+            TL["TL_user"](id=11, first_name="Bob", access_hash=1)])))
+
+
+def serve(doc_id, pid, version="1.0"):
+    path = os.path.join(os.environ["XOGRAM_FAKE_DIR"], f"dl_{doc_id}.plugin")
+    open(path, "w").write(plugin_src(pid, version))
+    host.file_loaded(0, doc_id, path)
+
+
+refresh_with([10], [
+    doc_msg(30, 10, 503, "cool.plugin"),
+    doc_msg(40, 1, 601, "mine.plugin"),      # my own upload: pending, visible to me
+    doc_msg(41, 11, 602, "other.plugin"),    # someone else's pending upload: hidden
+    doc_msg(42, 11, 603, "cool.plugin"),     # can't shadow the admin's cool.plugin
+    text_msg(43, 11, "✅", 41),               # not an admin: doesn't count
+])
+assert [l[1] for l in fake.loads[-1:]] == [601], fake.loads
+serve(601, "mine_plugin")
+st = host.catalog_state()
+assert st["status"] == "ready", st
+assert [i["id"] for i in st["items"]] == ["cool_plugin"], st["items"]
+assert [(r["id"], r["review"], r["mine"]) for r in st["review"]] == [("mine_plugin", "pending", True)]
+assert st["targets"] == [{"title": "xogram", "admin": False}] and not st["admin"]
+
+refresh_with([10, 1], [                     # now I'm an admin
+    doc_msg(30, 10, 503, "cool.plugin"),
+    doc_msg(41, 11, 602, "other.plugin"),
+    text_msg(44, 10, "✅ looks fine", 41),    # approved
+    doc_msg(45, 11, 604, "bad.plugin"),
+    text_msg(46, 10, "/approve", 45),
+    text_msg(47, 1, "❌ no", 45),             # the latest admin reply wins
+    doc_msg(48, 11, 605, "wait.plugin"),     # pending, in my queue
+])
+for doc_id, pid in ((602, "other_plugin"), (604, "bad_plugin"), (605, "wait_plugin")):
+    serve(doc_id, pid)
+st = host.catalog_state()
+assert st["status"] == "ready", st
+assert sorted(i["id"] for i in st["items"]) == ["cool_plugin", "other_plugin"], st["items"]
+assert [(r["id"], r["review"], r["uploader"]) for r in st["review"]] == \
+    [("wait_plugin", "pending", "Bob")], st["review"]
+assert st["admin"]
+
+fake.sent_requests.clear()
+assert host.catalog_moderate(48, True)
+req = schema().parse(fake.sent_requests.pop()[1])
+assert type(req).__name__ == "TL_messages_sendMessage", req
+assert req.reply_to.reply_to_msg_id == 48 and req.reply_to.top_msg_id == 2
+assert req.message.startswith("✅")
+assert not host.catalog_moderate(999, True)
+
+saved_call = fake.call_on_main
+fake.call_on_main = lambda fn, delay_ms=0: None   # don't refresh after the upload
+mine = os.path.join(os.environ["XOGRAM_FAKE_DIR"], "my file.py")
+open(mine, "w").write(plugin_src("fresh_plugin", "0.1"))
+res = host.catalog_submit(mine)
+assert res["ok"] and res["admin"], res
+_, dialog, out, caption, _ = fake.texts[-1]
+assert dialog == CAT_DIALOG and out.endswith("/outbox/fresh_plugin.plugin"), fake.texts[-1]
+assert "Fresh_Plugin 0.1" in caption and "#review" not in caption
+open(mine, "w").write("garbage")
+assert not host.catalog_submit(mine)["ok"]
+fake.call_on_main = saved_call
+fake.sent_requests.clear()
+
 # not a member of the chat: a readable error, not a crash
 fake.input_peer = lambda acc, pid: None
 host.catalog_refresh(0)
