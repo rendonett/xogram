@@ -51,8 +51,7 @@ Color dodge, Color burn, Hard light, Soft light, Difference, Exclusion, Add — 
 слои с именем «Background…» / «Фон…» видны во всех кадрах. «Frames mode» показывает один кадр,
 предыдущий — полупрозрачно («Onion skin»); ◀ ▶ — листать, «Play» — проиграть, «+ Empty frame» /
 «+ Copy of this frame» — новый кадр (копия — чтобы дорисовать движение), «Earlier» / «Later» —
-переставить, «Delete frame». «Frames per second» — 1–30. «Save sticker (.webm)…» или «Send to a
-chat…» делают стикер 512 px в формате Telegram (VP9 с прозрачностью, до 3 секунд и 256 КБ —
+переставить, «Delete frame». «Frames per second» — 1–30. «Save sticker (.webm)…» делает стикер 512 px в формате Telegram (VP9 с прозрачностью, до 3 секунд и 256 КБ —
 качество само снижается, пока не влезет); «Transparent» выключен — под кадрами будет фото/фон.
 Сохранение картинки выходит из режима кадров: в ней видны все слои.
 
