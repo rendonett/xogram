@@ -431,12 +431,12 @@ assert [(r["id"], r["review"], r["uploader"]) for r in st["review"]] == \
 assert st["admin"]
 
 fake.sent_requests.clear()
-assert host.catalog_moderate(48, True)
+assert host.catalog_moderate(48, True)["ok"]
 req = schema().parse(fake.sent_requests.pop()[1])
 assert type(req).__name__ == "TL_messages_sendMessage", req
 assert req.reply_to.reply_to_msg_id == 48 and req.reply_to.top_msg_id == 2
 assert req.message.startswith("✅")
-assert not host.catalog_moderate(999, True)
+assert not host.catalog_moderate(999, True)["ok"]
 
 saved_call = fake.call_on_main
 fake.call_on_main = lambda fn, delay_ms=0: None   # don't refresh after the upload
@@ -450,6 +450,63 @@ assert "Fresh_Plugin 0.1" in caption and "#review" not in caption
 open(mine, "w").write("garbage")
 assert not host.catalog_submit(mine)["ok"]
 fake.call_on_main = saved_call
+fake.sent_requests.clear()
+
+# signatures: once a maintainer key is trusted, only files signed with it are listed
+from xogram_runtime import catalog as catalog_mod, ed25519  # noqa: E402
+
+maintainer = bytes(range(32))
+maintainer_pub = ed25519.public_key(maintainer).hex()
+os.makedirs(catalog.root, exist_ok=True)
+json.dump({"sources": catalog_mod.DEFAULT_SOURCES, "trusted_keys": [maintainer_pub]},
+          open(os.path.join(catalog.root, "sources.json"), "w"))
+assert catalog.enforced()
+
+
+def sha_of(pid, version="1.0"):
+    return hashlib.sha256(plugin_src(pid, version).encode()).hexdigest()
+
+
+forged = catalog_mod.signature_line(bytes(32), sha_of("forged_plugin"))  # someone else's key
+refresh_with([10, 1], [
+    doc_msg(70, 10, 701, "adm.plugin"),          # an admin's upload, unsigned: not listed
+    doc_msg(71, 11, 702, "member.plugin"),       # a member's upload ...
+    text_msg(72, 11, "signed: " + catalog_mod.signature_line(maintainer, sha_of("member_plugin")),
+             71),                                # ... signed by the maintainer: listed
+    doc_msg(73, 11, 703, "forged.plugin"),
+    text_msg(74, 10, "✅ " + forged, 73),        # an admin's approval with a wrong key
+])
+for doc_id, pid in ((701, "adm_plugin"), (702, "member_plugin"), (703, "forged_plugin")):
+    serve(doc_id, pid)
+st = host.catalog_state()
+assert st["status"] == "ready" and st["enforced"], st
+assert [i["id"] for i in st["items"]] == ["member_plugin"], st["items"]
+assert st["items"][0]["signed"]
+assert sorted((r["id"], r["review"]) for r in st["review"]) == \
+    [("adm_plugin", "unsigned"), ("forged_plugin", "pending")], st["review"]
+assert not host.catalog_moderate(73, True)["ok"]   # approving needs the key now
+
+# our own key: approvals and uploads carry signatures
+assert not host.catalog_key("state")["has_key"]
+created = host.catalog_key("create")
+assert created["ok"] and len(created["public"]) == 64 and not created["built_in"]
+backup = os.path.join(os.environ["XOGRAM_FAKE_DIR"], "key.backup")
+assert host.catalog_key("export", backup)["ok"] and (os.stat(backup).st_mode & 0o077) == 0
+fake.sent_requests.clear()
+assert host.catalog_moderate(73, True)["ok"]
+req = schema().parse(fake.sent_requests.pop()[1])
+line = catalog_mod.SIG_RE.search(req.message)
+assert line and line.group(1) == sha_of("forged_plugin"), req.message
+fake.sent_requests.clear()
+fake.call_on_main = lambda fn, delay_ms=0: None
+open(mine, "w").write(plugin_src("fresh_plugin", "0.2"))
+assert host.catalog_submit(mine)["signed"]
+assert "xosig:" in fake.texts[-1][3]
+fake.call_on_main = saved_call
+os.remove(catalog.key_path)
+assert host.catalog_key("import", backup)["public"] == created["public"]
+os.remove(catalog.key_path)
+os.remove(os.path.join(catalog.root, "sources.json"))
 fake.sent_requests.clear()
 
 # not a member of the chat: a readable error, not a crash
@@ -476,16 +533,33 @@ json.dump({"plugins": [
 os.makedirs(catalog.root, exist_ok=True)
 json.dump({"sources": [{"type": "git", "title": "repo", "url": "file://" + repo + "/index.json"}]},
           open(os.path.join(catalog.root, "sources.json"), "w"))
-host.catalog_refresh(0)
-for _ in range(100):
-    if catalog.status != "loading":
-        break
-    time.sleep(0.02)
-st = host.catalog_state()
+
+
+def refresh_git():
+    host.catalog_refresh(0)
+    for _ in range(100):
+        if catalog.status != "loading":
+            break
+        time.sleep(0.02)
+    return host.catalog_state()
+
+
+st = refresh_git()
 assert st["status"] == "ready", st
 items = sorted((i["id"], i["kind"], i["source"]) for i in st["items"])
 assert items == [("brush:glitter", "brush", "repo"), ("git_plugin", "plugin", "repo")], st
 assert next(i for i in st["items"] if i["kind"] == "brush")["name"] == "Glitter"
+
+# with a trusted key only the signed entry stays
+import base64  # noqa: E402
+index = json.load(open(os.path.join(repo, "index.json")))
+index["plugins"][0]["sig"] = base64.b64encode(ed25519.sign(
+    maintainer, catalog_mod.signature_message(index["plugins"][0]["sha256"]))).decode()
+json.dump(index, open(os.path.join(repo, "index.json"), "w"))
+json.dump({"sources": [{"type": "git", "title": "repo", "url": "file://" + repo + "/index.json"}],
+           "trusted_keys": [maintainer_pub]}, open(os.path.join(catalog.root, "sources.json"), "w"))
+st = refresh_git()
+assert [i["id"] for i in st["items"]] == ["git_plugin"] and st["items"][0]["signed"], st
 os.remove(os.path.join(catalog.root, "sources.json"))
 
 # --- disable / uninstall ---------------------------------------------------------------
