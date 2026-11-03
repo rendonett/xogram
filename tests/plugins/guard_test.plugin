@@ -1,0 +1,27 @@
+__id__ = "guard_test"
+__name__ = "Guard Test"
+__description__ = "Deletes and sends, for the guard test"
+__author__ = "@xogram"
+__version__ = "1.0"
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from client_utils import send_request, send_text
+from org.telegram.tgnet import TLRPC
+
+
+class GuardPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.results = []
+        self.add_menu_item(MenuItemData(
+            menu_type=MenuItemType.DRAWER_MENU, text="Delete", on_click=self.delete))
+        self.add_menu_item(MenuItemData(
+            menu_type=MenuItemType.DRAWER_MENU, text="Spam", on_click=self.spam))
+
+    def delete(self, ctx):
+        req = TLRPC.TL_messages_deleteHistory()
+        req.peer = TLRPC.TL_inputPeerSelf()
+        send_request(req, lambda r, e: self.results.append(e.text if e else "ok"))
+
+    def spam(self, ctx):
+        for peer in range(1, 8):
+            send_text(peer, "hi")

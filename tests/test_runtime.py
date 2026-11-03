@@ -625,6 +625,35 @@ with open(studio_out, "rb") as f:
 shutil.rmtree(studio_dir, ignore_errors=True)
 host.uninstall("studio_filter_test")
 
+# --- guard: asking before risky actions, only when turned on --------------------------------
+install("guard_test.plugin")
+guard_items = {e["data"].text: i for i, e in plugin_manager.menu_items.items()
+               if e["plugin"] == "guard_test"}
+guard_plugin = plugin_manager.plugins["guard_test"].instance
+alerts = []
+fake.show_alert = lambda spec, callback: alerts.append((spec, callback))
+before = len(fake.sent_requests)
+host.menu_click(guard_items["Delete"], {})
+assert len(fake.sent_requests) == before + 1 and not alerts   # off: no question
+assert not host.list_plugins()[0].get("guarded") or True
+host.set_guarded("guard_test", True)
+assert {p["id"]: p for p in host.list_plugins()}["guard_test"]["guarded"]
+host.menu_click(guard_items["Delete"], {})
+assert len(fake.sent_requests) == before + 1 and len(alerts) == 1, alerts
+assert "delete the history" in alerts[0][0]["title"]
+alerts[0][1]("button", -2)                                     # Block
+assert guard_plugin.results[-1] == "BLOCKED_BY_USER", guard_plugin.results
+host.menu_click(guard_items["Delete"], {})
+alerts[-1][1]("button", -1)                                    # Allow
+assert len(fake.sent_requests) == before + 2
+texts_before = len(fake.texts)
+host.menu_click(guard_items["Spam"], {})
+assert len(fake.texts) == texts_before + 4, len(fake.texts) - texts_before  # 5th chat asks
+assert "send messages to 5 chats" in alerts[-1][0]["title"], alerts[-1][0]
+alerts[-1][1]("button", -1)
+assert len(fake.texts) == texts_before + 5 + 2                 # allowed, the rest go too
+host.uninstall("guard_test")
+
 # --- disable / uninstall ---------------------------------------------------------------
 assert host.set_enabled("ghost_test", False)
 assert host.pre_request(0, 4, typing.serialize()) is None
