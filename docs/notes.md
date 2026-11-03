@@ -221,3 +221,11 @@ QT_QPA_PLATFORM=offscreen XOGRAM_SCREENSHOT=/tmp/shot XOGRAM_SCREENSHOT_DELAYS=8
   ./dist/bin/xogram -workdir ~/.local/share/xogram-dev
 ```
 сохранит `/tmp/shot0.png`, `/tmp/shot1.png`.
+
+## Одинаковые заметки на всех компьютерах
+
+Настройки заметок → **The same notes on all computers** (включить на каждом компьютере). После
+изменений свежий архив заметок уходит в «Избранное» (прежний удаляется), а более новый архив с
+другого компьютера вливается: побеждает более новая копия файла, заменённые лежат в
+`.xogram/replaced`. Проверка — раз в две минуты.
+
