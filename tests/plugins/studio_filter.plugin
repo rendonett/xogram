@@ -1,0 +1,21 @@
+__id__ = "studio_filter_test"
+__name__ = "Studio Filter Test"
+__description__ = "Inverts the colors in xogram Studio"
+__author__ = "@xogram"
+__version__ = "1.0"
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+import xogram_studio
+
+
+class InvertPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_menu_item(MenuItemData(
+            menu_type=MenuItemType.STUDIO_FILTER, text="Invert (plugin)",
+            on_click=self.invert))
+
+    def invert(self, ctx):
+        data = xogram_studio.pixels(ctx)
+        for channel in range(3):
+            data[channel::4] = bytes(255 - v for v in data[channel::4])
+        xogram_studio.save(ctx, data)

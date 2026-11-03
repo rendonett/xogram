@@ -605,6 +605,26 @@ st = refresh_git()
 assert [i["id"] for i in st["items"]] == ["git_plugin"] and st["items"][0]["signed"], st
 os.remove(os.path.join(catalog.root, "sources.json"))
 
+# --- xogram Studio filters ---------------------------------------------------------------
+install("studio_filter.plugin")
+plugin_manager = host.manager
+studio_items = [i for i, e in plugin_manager.menu_items.items()
+                if e["plugin"] == "studio_filter_test"]
+assert len(studio_items) == 1, plugin_manager.menu_items
+studio_type = plugin_manager.menu_items[studio_items[0]]["data"].menu_type
+assert getattr(studio_type, "value", studio_type) == "STUDIO_FILTER", studio_type
+studio_dir = tempfile.mkdtemp(prefix="xogram-studio-")
+studio_in = os.path.join(studio_dir, "in.rgba")
+studio_out = os.path.join(studio_dir, "out.rgba")
+with open(studio_in, "wb") as f:
+    f.write(bytes([10, 20, 30, 255, 0, 0, 0, 0]))
+host.menu_click(studio_items[0], {"input": studio_in, "output": studio_out,
+                                  "width": 2, "height": 1, "format": "RGBA8888"})
+with open(studio_out, "rb") as f:
+    assert f.read() == bytes([245, 235, 225, 255, 255, 255, 255, 0])
+shutil.rmtree(studio_dir, ignore_errors=True)
+host.uninstall("studio_filter_test")
+
 # --- disable / uninstall ---------------------------------------------------------------
 assert host.set_enabled("ghost_test", False)
 assert host.pre_request(0, 4, typing.serialize()) is None

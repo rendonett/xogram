@@ -74,6 +74,27 @@ class Upper(BasePlugin):
             on_click=lambda ctx: xogram_notes.replace_selection(ctx["selection"].upper())))
 ```
 
+Фильтры для xogram Studio: `MenuItemType.STUDIO_FILTER` добавляет пункт в меню Filters.
+`xogram_studio.pixels(ctx)` отдаёт пиксели активного слоя (или маски) — RGBA по 8 бит, без
+premultiply, строками сверху; `xogram_studio.save(ctx, data)` возвращает новые того же размера,
+`xogram_studio.size(ctx)` — ширина и высота. Результат применяется одним шагом отмены и только
+внутри выделения, если оно есть. Python медленный попиксельно — лучше срезы (`data[0::4]`), они
+работают в C:
+
+```python
+import xogram_studio
+
+class Warm(BasePlugin):
+    def on_plugin_load(self):
+        self.add_menu_item(MenuItemData(
+            menu_type=MenuItemType.STUDIO_FILTER, text="Warm up", on_click=self.warm))
+
+    def warm(self, ctx):
+        data = xogram_studio.pixels(ctx)
+        data[0::4] = bytes(min(255, r + 20) for r in data[0::4])
+        xogram_studio.save(ctx, data)
+```
+
 Пример — [`plugins/anti_spoiler.plugin`](../plugins/anti_spoiler.plugin).
 
 Надёжность: если клиент завис или упал во время загрузки плагина, при следующем запуске
