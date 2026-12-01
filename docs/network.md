@@ -10,6 +10,7 @@
 | `itunes.apple.com/search` | AyuGram (обложки музыки) | при проигрывании музыки | поиск обложек |
 | `dpaste.com` | AyuGram | только по действию пользователя | выгрузка логов/текста |
 | `pypi.org` (pip) | xogram, плагины | при установке плагина с `__requirements__` или без встроенных библиотек | установка Python-пакетов в `xogram/site-packages` |
+| `raw.githubusercontent.com/Flowseal/tg-ws-proxy/main/.github/cfproxy-domains.txt` | xogram (`tg-ws-proxy`) | только при включённом обходе блокировок и включённом «Auto-update CF domains list» (без пользовательских CF-доменов) | обновление списка CF-прокси доменов раз в час |
 
 Сами плагины — произвольный Python-код и могут ходить куда угодно (`requests` и т.п.).
 

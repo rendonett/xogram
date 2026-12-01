@@ -662,6 +662,37 @@ host.uninstall("hello_test")
 assert "hello_test" not in {p["id"] for p in host.list_plugins()}
 assert host.send_message(0, {"peer": 5, "message": ".hello"}) is None
 
+# --- regression tests: Ed25519 RFC8032, TL int128/ArrayList, hook split, ws_proxy --------
+from xogram_runtime import ed25519 as _ed25519, tl as _tl
+assert _ed25519._recover_x(_ed25519._p - 1, 1) is None          # RFC 8032 §5.1.3 edge case
+assert _tl.ArrayList().remove(0) is False                        # empty ArrayList.remove(0)
+assert _tl._default_for("int128") == b"\0" * 16
+assert _tl._default_for("int256") == b"\0" * 32
+
+# request-only hook must NOT enable update hooks
+plugin_manager.hooks.exact.setdefault("TL_messages_setTyping", []).append((0, "test_req_only"))
+plugin_manager.push_hooks()
+assert fake.hooks_state["requests"] and not fake.hooks_state["updates"], fake.hooks_state
+plugin_manager.hooks.clear_plugin("test_req_only")
+plugin_manager.push_hooks()
+assert not fake.hooks_state["updates"] and not fake.hooks_state["requests"]
+
+# bundled Flowseal/tg-ws-proxy starts, binds loopback, and stops cleanly
+import xogram_ws_proxy as _ws_proxy
+_ws_started = _ws_proxy.start({
+    "host": "127.0.0.1",
+    "port": 0,
+    "dc_ips": "",
+    "cf_proxy": True,
+    "cf_auto_refresh": False,
+    "cf_h2": True,
+    "pool_size": 0,
+})
+assert _ws_started["running"] and _ws_started["port"] > 0, _ws_started
+assert _ws_started["cf_domains"] >= 3, _ws_started
+_ws_stopped = _ws_proxy.stop()
+assert not _ws_stopped["running"]
+
 host.shutdown()
 shutil.rmtree(os.environ["XOGRAM_FAKE_DIR"], ignore_errors=True)
 print("all runtime tests passed")
