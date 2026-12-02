@@ -1,0 +1,127 @@
+"""Percentage calculator plugin supporting X% of Y, change, ratio, and +/- %."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Selector, Switch
+
+__id__ = "xogram_pct_calc"
+__name__ = "Percentage Calculator"
+__description__ = "Calculates percentages, deltas, ratios, and +/- percent via .pct"
+__author__ = "xogram"
+__version__ = "1.0"
+
+_DECIMALS_OPTIONS = ["2", "4", "6"]
+_NUM = r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)"
+
+_OF_RE = re.compile(rf"^({_NUM})\s*%\s+of\s+({_NUM})$", re.IGNORECASE)
+_CHANGE_RE = re.compile(rf"^({_NUM})\s+(?:to|->|→)\s+({_NUM})$", re.IGNORECASE)
+_RATIO_RE = re.compile(rf"^({_NUM})\s*/\s*({_NUM})$")
+_ADD_SUB_RE = re.compile(rf"^({_NUM})\s*([+-])\s*({_NUM})\s*%$")
+
+
+def _fmt(val: float, decimals: int) -> str:
+    rounded = round(val, decimals)
+    if rounded == 0:
+        rounded = 0.0
+    s = f"{rounded:.{decimals}f}"
+    if "." in s:
+        s = s.rstrip("0").rstrip(".")
+    return s
+
+
+class PercentageCalcPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Percentage Calculator (.pct)"),
+            Selector(
+                key="decimals",
+                text="Decimal places",
+                default=0,
+                items=_DECIMALS_OPTIONS,
+            ),
+            Switch(
+                key="show_delta",
+                text="Show absolute delta",
+                subtext="Append (+30) / (-40) for change and +/- % modes",
+                default=True,
+            ),
+            Divider(text="Examples: .pct 15% of 240 | .pct 80 to 100 | .pct 50/200 | .pct 200 - 20%"),
+        ]
+
+    def on_send_message_hook(self, account: int, params: Any) -> HookResult:
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        text = params.message.strip()
+        if not (text == ".pct" or text.startswith(".pct ")):
+            return HookResult()
+
+        expr = text[4:].strip()
+        if not expr:
+            BulletinHelper.show_error("Usage: .pct 15% of 240 | 80 to 100 | 50/200 | 200 + 15%")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        idx = int(self.get_setting("decimals", 0) or 0)
+        dec = int(_DECIMALS_OPTIONS[idx]) if 0 <= idx < len(_DECIMALS_OPTIONS) else 2
+        show_delta = bool(self.get_setting("show_delta", True))
+
+        m = _OF_RE.match(expr)
+        if m:
+            pct, base = float(m.group(1)), float(m.group(2))
+            res = (pct / 100.0) * base
+            params.message = f"{_fmt(pct, dec)}% of {_fmt(base, dec)} = {_fmt(res, dec)}"
+            params.entities = []
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+        m = _CHANGE_RE.match(expr)
+        if m:
+            old_v, new_v = float(m.group(1)), float(m.group(2))
+            if old_v == 0:
+                BulletinHelper.show_error("Cannot compute percentage change from 0")
+                return HookResult(strategy=HookStrategy.CANCEL)
+            diff = new_v - old_v
+            pct_change = (diff / abs(old_v)) * 100.0
+            sign = "+" if pct_change >= 0 else ""
+            d_sign = "+" if diff >= 0 else ""
+            delta_part = f" ({d_sign}{_fmt(diff, dec)})" if show_delta else ""
+            params.message = f"{_fmt(old_v, dec)} → {_fmt(new_v, dec)}: {sign}{_fmt(pct_change, dec)}%{delta_part}"
+            params.entities = []
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+        m = _RATIO_RE.match(expr)
+        if m:
+            part, whole = float(m.group(1)), float(m.group(2))
+            if whole == 0:
+                BulletinHelper.show_error("Division by zero")
+                return HookResult(strategy=HookStrategy.CANCEL)
+            pct = (part / whole) * 100.0
+            params.message = f"{_fmt(part, dec)} / {_fmt(whole, dec)} = {_fmt(pct, dec)}%"
+            params.entities = []
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+        m = _ADD_SUB_RE.match(expr)
+        if m:
+            base, op, pct = float(m.group(1)), m.group(2), float(m.group(3))
+            delta = base * (pct / 100.0)
+            if op == "-":
+                delta = -delta
+            res = base + delta
+            d_sign = "+" if delta >= 0 else ""
+            delta_part = f" ({d_sign}{_fmt(delta, dec)})" if show_delta else ""
+            params.message = f"{_fmt(base, dec)} {op} {_fmt(pct, dec)}% = {_fmt(res, dec)}{delta_part}"
+            params.entities = []
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+        BulletinHelper.show_error("Unrecognized .pct syntax. Try: .pct 15% of 240 | .pct 80 to 100 | .pct 50/200 | .pct 200 - 20%")
+        return HookResult(strategy=HookStrategy.CANCEL)

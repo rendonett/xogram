@@ -1,0 +1,127 @@
+"""Keyword Mute Filter — hide or replace incoming messages matching keywords."""
+
+from __future__ import annotations
+
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Divider, Header, Input, Selector, Switch
+
+__id__ = "xogram_keyword_mute"
+__name__ = "Keyword Mute Filter"
+__description__ = "Hide or replace incoming messages containing user-configured keywords."
+__author__ = "xogram"
+__version__ = "1.0"
+
+
+class KeywordMuteFilterPlugin(BasePlugin):
+    def on_plugin_load(self):
+        if not hasattr(self, "add_incoming_message_hook"):
+            return
+        self.add_incoming_message_hook()
+
+    def on_plugin_unload(self):
+        if hasattr(self, "remove_incoming_message_hook"):
+            self.remove_incoming_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Keyword Mute Filter"),
+            Switch(
+                key="enabled",
+                text="Enable keyword filter",
+                default=True,
+                subtext="Filter incoming messages that match any keyword below.",
+            ),
+            Input(
+                key="keywords",
+                text="Muted keywords (comma-separated)",
+                default="",
+                subtext="Example: spoiler, promo, crypto giveaway",
+            ),
+            Selector(
+                key="action",
+                text="Action on match",
+                default=0,
+                items=["Replace with placeholder", "Hide message completely"],
+            ),
+            Input(
+                key="placeholder",
+                text="Replacement text",
+                default="[Filtered]",
+                subtext="Used when action is set to Replace with placeholder.",
+            ),
+            Divider(text="Matching Options"),
+            Switch(
+                key="case_insensitive",
+                text="Case-insensitive matching",
+                default=True,
+            ),
+            Switch(
+                key="whole_word",
+                text="Whole words only",
+                default=False,
+                subtext="Require word boundaries around each keyword.",
+            ),
+            Switch(
+                key="ignore_outgoing",
+                text="Ignore my own messages",
+                default=True,
+                subtext="Do not hide or replace messages you sent.",
+            ),
+        ]
+
+    def _matches(self, text: str) -> bool:
+        raw = (self.get_setting("keywords", "") or "").strip()
+        if not raw:
+            return False
+
+        keywords = [k.strip() for k in raw.split(",") if k.strip()]
+        if not keywords:
+            return False
+
+        case_insensitive = bool(self.get_setting("case_insensitive", True))
+        whole_word = bool(self.get_setting("whole_word", False))
+
+        if whole_word:
+            flags = re.IGNORECASE if case_insensitive else 0
+            for kw in keywords:
+                pattern = r"(?<!\w)" + re.escape(kw) + r"(?!\w)"
+                if re.search(pattern, text, flags):
+                    return True
+            return False
+
+        haystack = text.lower() if case_insensitive else text
+        for kw in keywords:
+            needle = kw.lower() if case_insensitive else kw
+            if needle in haystack:
+                return True
+        return False
+
+    def on_incoming_message_hook(self, account, message):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+
+        if self.get_setting("ignore_outgoing", True) and getattr(message, "out", False):
+            return HookResult()
+
+        text = getattr(message, "message", None)
+        if not isinstance(text, str) or not text:
+            return HookResult()
+
+        if not self._matches(text):
+            return HookResult()
+
+        try:
+            action = int(self.get_setting("action", 0))
+        except (ValueError, TypeError):
+            action = 0
+
+        if action == 1:
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        placeholder = self.get_setting("placeholder", "[Filtered]") or "[Filtered]"
+        message.message = placeholder
+        if hasattr(message, "entities") and message.entities:
+            message.entities = []
+        return HookResult(strategy=HookStrategy.MODIFY, message=message)

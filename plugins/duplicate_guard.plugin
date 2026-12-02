@@ -1,0 +1,103 @@
+"""Duplicate Guard — prevent accidental duplicate sends to the same chat within a cooldown."""
+
+from __future__ import annotations
+
+import time
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Switch
+
+__id__ = "xogram_duplicate_guard"
+__name__ = "Duplicate Guard"
+__description__ = "Block accidental duplicate sends of the exact same message to the same chat within a cooldown."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_MAX_TRACKED = 200
+
+
+class DuplicateGuardPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        # (account, peer_id) -> (last_text, last_monotonic_ts)
+        self._recent = {}
+
+    def on_plugin_load(self):
+        self.add_on_send_message_hook(priority=100)
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+        self._recent.clear()
+
+    def create_settings(self):
+        return [
+            Header(text="Duplicate Guard"),
+            Switch(
+                key="enabled",
+                text="Enable duplicate guard",
+                default=True,
+                subtext="Cancel sending the same message twice in a row to the same chat.",
+            ),
+            Input(
+                key="cooldown_seconds",
+                text="Cooldown window (seconds)",
+                default="5",
+                subtext="Duplicate sends within this window are blocked (1-300).",
+            ),
+            Divider(),
+            Switch(
+                key="trim_whitespace",
+                text="Ignore leading/trailing whitespace",
+                default=True,
+                subtext="Treat 'hello' and 'hello ' as duplicates.",
+            ),
+            Switch(
+                key="show_toast",
+                text="Show toast when blocked",
+                default=True,
+            ),
+        ]
+
+    def _cooldown(self) -> float:
+        try:
+            val = float(str(self.get_setting("cooldown_seconds", "5") or "5").strip())
+        except ValueError:
+            val = 5.0
+        return max(1.0, min(300.0, val))
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+
+        text = getattr(params, "message", None)
+        if not isinstance(text, str) or not text:
+            return HookResult()
+
+        normalized = text.strip() if self.get_setting("trim_whitespace", True) else text
+        if not normalized:
+            return HookResult()
+
+        peer = getattr(params, "peer", 0)
+        key = (account, peer)
+        now = time.monotonic()
+        cooldown = self._cooldown()
+
+        prev = self._recent.get(key)
+        if prev is not None:
+            prev_text, prev_ts = prev
+            elapsed = now - prev_ts
+            if prev_text == normalized and elapsed < cooldown:
+                if self.get_setting("show_toast", True):
+                    remaining = max(0.5, cooldown - elapsed)
+                    BulletinHelper.show_info(
+                        f"Duplicate message blocked ({remaining:.1f}s left in cooldown)"
+                    )
+                return HookResult(strategy=HookStrategy.CANCEL)
+
+        self._recent[key] = (normalized, now)
+        if len(self._recent) > _MAX_TRACKED:
+            cutoff = now - cooldown
+            self._recent = {k: v for k, v in self._recent.items() if v[1] >= cutoff}
+
+        return HookResult()

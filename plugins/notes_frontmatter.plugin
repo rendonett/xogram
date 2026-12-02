@@ -1,0 +1,226 @@
+"""Insert or update YAML frontmatter (title, created, updated, tags) in open note."""
+
+from datetime import datetime
+import re
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Selector, Switch
+import xogram_notes
+
+__id__ = "xogram_notes_frontmatter"
+__name__ = "Notes: YAML Frontmatter"
+__description__ = "Insert or update YAML frontmatter (title, created, updated, tags) at the top of the open note."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_FM_RE = re.compile(r"^---\r?\n(.*?)\r?\n(?:---|\.\.\.)(?:\r?\n|$)", re.DOTALL)
+_H1_RE = re.compile(r"^#\s+(.+?)\s*$", re.MULTILINE)
+_INLINE_TAG_RE = re.compile(r"(?<![A-Za-z0-9_/#&])#([A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё0-9_/-]*)")
+_FENCED_BLOCK_RE = re.compile(r"(?m)^(`{3,}|~{3,}).*?^\1[ \t]*$", re.DOTALL)
+
+
+def _quote_yaml_value(val: str) -> str:
+    if not val:
+        return '""'
+    if any(ch in val for ch in (":", "#", "[", "]", "{", "}", ",", "\"", "'")) or val.strip() != val:
+        escaped = val.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+    return val
+
+
+def _parse_frontmatter_block(block: str):
+    """Parse simple YAML key/value pairs and list values while preserving order."""
+    entries = []  # list of [key, value_or_list]
+    idx_by_key = {}
+    current_list_key = None
+
+    for raw_line in block.splitlines():
+        if not raw_line.strip() or raw_line.lstrip().startswith("#"):
+            continue
+
+        list_match = re.match(r"^\s+-\s+(.*)$", raw_line)
+        if list_match and current_list_key is not None:
+            item = list_match.group(1).strip().strip("'\"")
+            idx = idx_by_key[current_list_key]
+            if not isinstance(entries[idx][1], list):
+                entries[idx][1] = []
+            if item:
+                entries[idx][1].append(item)
+            continue
+
+        kv_match = re.match(r"^([A-Za-z0-9_-]+)\s*:\s*(.*)$", raw_line)
+        if kv_match:
+            key = kv_match.group(1).strip()
+            val = kv_match.group(2).strip()
+            current_list_key = None
+
+            if not val:
+                parsed = []
+                current_list_key = key
+            elif val.startswith("[") and val.endswith("]"):
+                inner = val[1:-1].strip()
+                parsed = [
+                    x.strip().strip("'\"")
+                    for x in inner.split(",")
+                    if x.strip().strip("'\"")
+                ]
+            else:
+                parsed = val.strip("'\"")
+
+            if key in idx_by_key:
+                entries[idx_by_key[key]][1] = parsed
+            else:
+                idx_by_key[key] = len(entries)
+                entries.append([key, parsed])
+
+    return entries, idx_by_key
+
+
+def _serialize_frontmatter(entries: list) -> str:
+    lines = ["---"]
+    for key, val in entries:
+        if isinstance(val, list):
+            if not val:
+                lines.append(f"{key}: []")
+            else:
+                lines.append(f"{key}:")
+                for item in val:
+                    lines.append(f"  - {_quote_yaml_value(str(item))}")
+        else:
+            lines.append(f"{key}: {_quote_yaml_value(str(val))}")
+    lines.append("---")
+    return "\n".join(lines)
+
+
+class NotesFrontmatterPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.NOTES_MENU,
+                text="Insert / Update Frontmatter",
+                on_click=self.run,
+            )
+        )
+
+    def on_plugin_unload(self):
+        if getattr(self, "_menu_id", None):
+            self.remove_menu_item(self._menu_id)
+
+    def create_settings(self):
+        return [
+            Header(text="YAML Frontmatter"),
+            Selector(
+                key="date_format",
+                text="Timestamp format",
+                default=0,
+                items=["YYYY-MM-DD", "YYYY-MM-DD HH:MM"],
+            ),
+            Switch(
+                key="sync_inline_tags",
+                text="Auto-collect inline #tags from note body",
+                default=True,
+                subtext="Merge inline #tags found in the note into frontmatter tags",
+            ),
+            Input(
+                key="default_tags",
+                text="Default tags (comma-separated)",
+                default="",
+                subtext="Added when creating new frontmatter, e.g. note, inbox",
+            ),
+            Input(
+                key="author",
+                text="Default author (optional)",
+                default="",
+                subtext="If non-empty, sets an 'author' field when missing",
+            ),
+            Divider(text="Preserves existing custom YAML keys and original 'created' timestamp."),
+        ]
+
+    def _timestamp(self) -> str:
+        fmt_idx = int(self.get_setting("date_format", 0) or 0)
+        return (
+            datetime.now().strftime("%Y-%m-%d %H:%M")
+            if fmt_idx == 1
+            else datetime.now().strftime("%Y-%m-%d")
+        )
+
+    def run(self, ctx: dict):
+        state = xogram_notes.current()
+        text = ctx.get("text") if ctx.get("text") is not None else state.get("text", "")
+        note_title = ctx.get("title") or state.get("title") or ""
+
+        if text is None:
+            BulletinHelper.show_error("Open a note first")
+            return
+
+        now_str = self._timestamp()
+        fm_match = _FM_RE.match(text)
+        existed = fm_match is not None
+
+        if existed:
+            entries, idx_by_key = _parse_frontmatter_block(fm_match.group(1))
+            body = text[fm_match.end():]
+        else:
+            entries, idx_by_key = [], {}
+            body = text
+
+        def _set_key(key: str, value, overwrite: bool = True):
+            if key in idx_by_key:
+                if overwrite:
+                    entries[idx_by_key[key]][1] = value
+            else:
+                idx_by_key[key] = len(entries)
+                entries.append([key, value])
+
+        h1_match = _H1_RE.search(body)
+        inferred_title = note_title or (h1_match.group(1).strip() if h1_match else "Untitled")
+        _set_key("title", inferred_title, overwrite=False)
+        _set_key("created", now_str, overwrite=False)
+        _set_key("updated", now_str, overwrite=True)
+
+        author = str(self.get_setting("author", "") or "").strip()
+        if author:
+            _set_key("author", author, overwrite=False)
+
+        existing_tags = []
+        if "tags" in idx_by_key:
+            raw_t = entries[idx_by_key["tags"]][1]
+            if isinstance(raw_t, list):
+                existing_tags = list(raw_t)
+            elif isinstance(raw_t, str) and raw_t:
+                existing_tags = [t.strip() for t in raw_t.split(",") if t.strip()]
+
+        merged_tags = []
+        seen = set()
+
+        def _add_tag(tag: str):
+            clean = tag.lstrip("#").strip()
+            if clean and clean.lower() not in seen:
+                seen.add(clean.lower())
+                merged_tags.append(clean)
+
+        for t in existing_tags:
+            _add_tag(t)
+
+        if not existed:
+            default_raw = str(self.get_setting("default_tags", "") or "")
+            for t in default_raw.split(","):
+                _add_tag(t)
+
+        if bool(self.get_setting("sync_inline_tags", True)):
+            no_code = _FENCED_BLOCK_RE.sub("", body)
+            for m in _INLINE_TAG_RE.finditer(no_code):
+                _add_tag(m.group(1))
+
+        _set_key("tags", merged_tags, overwrite=True)
+
+        fm_text = _serialize_frontmatter(entries)
+        clean_body = body.lstrip("\r\n")
+        new_text = f"{fm_text}\n\n{clean_body}" if clean_body else f"{fm_text}\n"
+
+        if xogram_notes.set_text(new_text):
+            action = "Updated" if existed else "Inserted"
+            BulletinHelper.show_success(f"{action} YAML frontmatter")
+        else:
+            BulletinHelper.show_error("Could not update note text")

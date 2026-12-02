@@ -1,0 +1,132 @@
+"""IPv4 and IPv6 CIDR subnet calculator plugin (.cidr)."""
+
+from __future__ import annotations
+
+import ipaddress
+from typing import Any
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import RawEntity, TLEntityType, u16len
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Switch
+
+__id__ = "xogram_cidr_calc"
+__name__ = "CIDR Subnet Calculator"
+__description__ = "Computes IPv4/IPv6 network, broadcast, netmask, host range, and counts (.cidr)"
+__author__ = "xogram"
+__version__ = "1.0"
+
+
+def _describe_scope(net: ipaddress.IPv4Network | ipaddress.IPv6Network) -> str:
+    tags = []
+    if net.is_loopback:
+        tags.append("Loopback")
+    if net.is_link_local:
+        tags.append("Link-Local")
+    if net.is_multicast:
+        tags.append("Multicast")
+    if net.is_private:
+        tags.append("Private")
+    elif net.is_global:
+        tags.append("Global")
+    if net.is_reserved:
+        tags.append("Reserved")
+    return ", ".join(tags) if tags else "Unspecified"
+
+
+def _format_cidr(raw: str, show_wildcard: bool, show_scope: bool) -> str:
+    net = ipaddress.ip_network(raw.strip(), strict=False)
+    total = net.num_addresses
+    lines = [f"CIDR      : {net.with_prefixlen} (IPv{net.version})"]
+    lines.append(f"Network   : {net.network_address}")
+    lines.append(f"Netmask   : {net.netmask}")
+
+    if isinstance(net, ipaddress.IPv4Network):
+        if show_wildcard:
+            lines.append(f"Wildcard  : {net.hostmask}")
+        lines.append(f"Broadcast : {net.broadcast_address}")
+        if net.prefixlen == 32:
+            usable = 1
+            host_range = str(net.network_address)
+        elif net.prefixlen == 31:
+            usable = 2
+            host_range = f"{net.network_address} – {net.broadcast_address} (RFC 3021)"
+        else:
+            usable = total - 2
+            first = ipaddress.IPv4Address(int(net.network_address) + 1)
+            last = ipaddress.IPv4Address(int(net.broadcast_address) - 1)
+            host_range = f"{first} – {last}"
+        lines.append(f"Hosts     : {usable:,} usable ({total:,} total)")
+        lines.append(f"Range     : {host_range}")
+    else:
+        if show_wildcard:
+            lines.append(f"Hostmask  : {net.hostmask}")
+        first = net.network_address
+        last = net.broadcast_address
+        lines.append(f"Addresses : {total:,}")
+        lines.append(f"Range     : {first} – {last}")
+
+    if show_scope:
+        lines.append(f"Scope     : {_describe_scope(net)}")
+    return "\n".join(lines)
+
+
+class CidrSubnetCalcPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="CIDR Subnet Calculator (.cidr)"),
+            Switch(
+                key="show_wildcard",
+                text="Show wildcard / hostmask",
+                default=True,
+            ),
+            Switch(
+                key="show_scope",
+                text="Show address scope (Private/Global/etc.)",
+                default=True,
+            ),
+            Switch(
+                key="monospace",
+                text="Format output as monospace block",
+                default=True,
+            ),
+            Divider(text="Examples: .cidr 192.168.1.42/24 | .cidr 2001:db8::/48"),
+        ]
+
+    def on_send_message_hook(self, account: int, params: Any) -> HookResult:
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        text = params.message.strip()
+        if not (text == ".cidr" or text.startswith(".cidr ")):
+            return HookResult()
+
+        arg = text[5:].strip()
+        if not arg:
+            BulletinHelper.show_error("Usage: .cidr <ip/prefix> (e.g. .cidr 10.0.0.1/24)")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        try:
+            out = _format_cidr(
+                arg,
+                show_wildcard=bool(self.get_setting("show_wildcard", True)),
+                show_scope=bool(self.get_setting("show_scope", True)),
+            )
+        except ValueError as exc:
+            BulletinHelper.show_error(f"Invalid CIDR: {exc}")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        params.message = out
+        if bool(self.get_setting("monospace", True)):
+            params.entities = [
+                RawEntity(TLEntityType.PRE, 0, u16len(out), language="").to_tlrpc_object()
+            ]
+        else:
+            params.entities = []
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

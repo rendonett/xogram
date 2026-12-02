@@ -1,0 +1,90 @@
+"""Spoiler All Command — wrap an entire outgoing message in a spoiler using '.sp <text>'."""
+
+from __future__ import annotations
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import RawEntity, TLEntityType, u16len
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Switch
+
+__id__ = "xogram_spoiler_cmd"
+__name__ = "Spoiler Command (.sp)"
+__description__ = "Wrap an entire outgoing message in a Telegram spoiler using '.sp <text>'."
+__author__ = "xogram"
+__version__ = "1.0"
+
+
+def _strip_prefix_entities(entities, removed_u16: int):
+    if not entities or removed_u16 <= 0:
+        return list(entities or [])
+    result = []
+    for ent in entities:
+        offset = getattr(ent, "offset", 0)
+        length = getattr(ent, "length", 0)
+        end = offset + length
+        if end <= removed_u16:
+            continue
+        if offset < removed_u16:
+            ent.offset = 0
+            ent.length = end - removed_u16
+        else:
+            ent.offset = offset - removed_u16
+        result.append(ent)
+    return result
+
+
+class SpoilerCommandPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Spoiler Command"),
+            Switch(
+                key="enabled",
+                text="Enable .sp command",
+                default=True,
+                subtext="Wrap everything after '.sp ' in a Telegram spoiler entity.",
+            ),
+            Input(
+                key="command",
+                text="Trigger command",
+                default=".sp",
+                subtext="Usage: '.sp Darth Vader is Luke's father'",
+            ),
+            Divider(text="Preserves existing inline formatting (bold, italic, links) inside the spoiler."),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+
+        text = getattr(params, "message", None)
+        if not isinstance(text, str) or not text:
+            return HookResult()
+
+        cmd = (self.get_setting("command", ".sp") or ".sp").strip()
+        if not cmd or not text.startswith(cmd):
+            return HookResult()
+
+        rest = text[len(cmd):]
+        if not rest or not rest[0].isspace():
+            return HookResult()
+
+        body = rest.lstrip()
+        if not body:
+            BulletinHelper.show_error(f"Usage: {cmd} <text>")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        removed_u16 = u16len(text[: len(text) - len(body)])
+        entities = _strip_prefix_entities(getattr(params, "entities", None), removed_u16)
+        entities.append(
+            RawEntity(TLEntityType.SPOILER, offset=0, length=u16len(body)).to_tlrpc_object()
+        )
+
+        params.message = body
+        params.entities = entities
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

@@ -1,0 +1,82 @@
+"""High-contrast B&W ink threshold filter for xogram Studio."""
+
+import operator
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Selector, Switch
+import xogram_studio
+
+__id__ = "xogram_studio_threshold"
+__name__ = "Studio: Ink Threshold"
+__description__ = "High-contrast black & white ink threshold filter (configurable 96 / 128 / 160 / 192)."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_THRESHOLDS = [96, 128, 160, 192]
+_R_LUT = bytes((54 * i) // 255 for i in range(256))
+_G_LUT = bytes((183 * i) // 255 for i in range(256))
+_B_LUT = bytes((18 * i) // 255 for i in range(256))
+
+
+class StudioThresholdPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.STUDIO_FILTER,
+                text="Ink Threshold (B&W)",
+                on_click=self.apply,
+            )
+        )
+
+    def on_plugin_unload(self):
+        if getattr(self, "_menu_id", None):
+            self.remove_menu_item(self._menu_id)
+
+    def create_settings(self):
+        return [
+            Header(text="Ink Threshold Filter"),
+            Selector(
+                key="level",
+                text="Threshold cutoff",
+                default=1,
+                items=["96 (Lighter)", "128 (Balanced)", "160 (Darker)", "192 (Heavy Ink)"],
+            ),
+            Switch(
+                key="invert",
+                text="Invert black & white output",
+                default=False,
+            ),
+            Divider(text="Converts pixels above/below luminance cutoff to pure white/black."),
+        ]
+
+    def apply(self, ctx: dict):
+        w, h = xogram_studio.size(ctx)
+        if w <= 0 or h <= 0:
+            return
+
+        idx = int(self.get_setting("level", 1) or 0)
+        cutoff = _THRESHOLDS[idx] if 0 <= idx < len(_THRESHOLDS) else 128
+        invert = bool(self.get_setting("invert", False))
+
+        hi_val = 0 if invert else 255
+        lo_val = 255 if invert else 0
+        thresh_lut = bytes(hi_val if i >= cutoff else lo_val for i in range(256))
+
+        data = xogram_studio.pixels(ctx)
+        add = operator.add
+        luma = bytes(
+            map(
+                add,
+                map(add, data[0::4].translate(_R_LUT), data[1::4].translate(_G_LUT)),
+                data[2::4].translate(_B_LUT),
+            )
+        )
+        bw = luma.translate(thresh_lut)
+
+        data[0::4] = bw
+        data[1::4] = bw
+        data[2::4] = bw
+
+        xogram_studio.save(ctx, data)
+        BulletinHelper.show_success(f"Applied Ink Threshold ({cutoff})")

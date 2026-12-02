@@ -1,0 +1,119 @@
+"""Caps Softener — convert ALL-CAPS incoming shouting into readable sentence case."""
+
+from __future__ import annotations
+
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import u16len
+from ui.settings import Divider, Header, Input, Switch
+
+__id__ = "xogram_caps_softener"
+__name__ = "Caps Softener"
+__description__ = "Automatically convert ALL-CAPS incoming shouting into readable sentence case."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_PRESERVE_TOKEN_RE = re.compile(
+    r"(https?://\S+|www\.\S+|@[A-Za-z0-9_]+|#[A-Za-z0-9_]+|/[A-Za-z0-9_@]+)"
+)
+_SENTENCE_START_RE = re.compile(r"(^|[.!?…\n]\s*)([a-zа-яё])", re.UNICODE)
+
+
+def _soften_segment(seg: str) -> str:
+    lowered = seg.lower()
+    return _SENTENCE_START_RE.sub(lambda m: m.group(1) + m.group(2).upper(), lowered)
+
+
+def _to_sentence_case(text: str) -> str:
+    parts = _PRESERVE_TOKEN_RE.split(text)
+    out = []
+    for idx, part in enumerate(parts):
+        if idx % 2 == 1:
+            # Preserved URL / mention / hashtag / command
+            out.append(part)
+        else:
+            out.append(_soften_segment(part))
+    return "".join(out)
+
+
+class CapsSoftenerPlugin(BasePlugin):
+    def on_plugin_load(self):
+        if not hasattr(self, "add_incoming_message_hook"):
+            return
+        self.add_incoming_message_hook()
+
+    def on_plugin_unload(self):
+        if hasattr(self, "remove_incoming_message_hook"):
+            self.remove_incoming_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Caps Softener"),
+            Switch(
+                key="enabled",
+                text="Enable caps softener",
+                default=True,
+                subtext="Convert shouting ALL-CAPS incoming messages into sentence case.",
+            ),
+            Input(
+                key="min_length",
+                text="Minimum alphabetic characters",
+                default="12",
+                subtext="Messages with fewer letters than this are left unchanged.",
+            ),
+            Input(
+                key="min_upper_percent",
+                text="Minimum uppercase percentage (50-100)",
+                default="80",
+                subtext="Soften messages where at least this % of letters are uppercase.",
+            ),
+            Divider(),
+            Switch(
+                key="ignore_outgoing",
+                text="Ignore my own messages",
+                default=True,
+                subtext="Only soften messages received from others.",
+            ),
+        ]
+
+    def _int_setting(self, key: str, default: int, lo: int, hi: int) -> int:
+        try:
+            val = int(str(self.get_setting(key, str(default)) or default).strip())
+        except ValueError:
+            val = default
+        return max(lo, min(hi, val))
+
+    def on_incoming_message_hook(self, account, message):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+
+        if self.get_setting("ignore_outgoing", True) and getattr(message, "out", False):
+            return HookResult()
+
+        text = getattr(message, "message", None)
+        if not isinstance(text, str) or not text:
+            return HookResult()
+
+        min_len = self._int_setting("min_length", 12, 1, 1000)
+        min_pct = self._int_setting("min_upper_percent", 80, 50, 100)
+
+        # Count only letters outside URLs/mentions/hashtags/commands
+        prose = _PRESERVE_TOKEN_RE.sub("", text)
+        letters = [ch for ch in prose if ch.isalpha()]
+        if len(letters) < min_len:
+            return HookResult()
+
+        upper_count = sum(1 for ch in letters if ch.isupper())
+        if (upper_count * 100) < (min_pct * len(letters)):
+            return HookResult()
+
+        softened = _to_sentence_case(text)
+        if softened == text:
+            return HookResult()
+
+        if hasattr(message, "entities") and message.entities and u16len(softened) != u16len(text):
+            message.entities = []
+
+        message.message = softened
+        return HookResult(strategy=HookStrategy.MODIFY, message=message)

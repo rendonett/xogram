@@ -1,0 +1,75 @@
+"""Convert text into fullwidth vaporwave aesthetic text."""
+
+from __future__ import annotations
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Header, Input, Switch
+
+__id__ = "xogram_vaporwave"
+__name__ = "Vaporwave Text"
+__description__ = "Converts ASCII text into fullwidth aesthetic text (ｖａｐｏｒｗａｖｅ) with .vw <text>."
+__author__ = "xogram"
+__version__ = "1.0"
+
+
+def _to_vaporwave(text: str, wide_spaces: bool, space_non_ascii: bool) -> str:
+    out = []
+    space_char = "\u3000" if wide_spaces else " "
+    for ch in text:
+        code = ord(ch)
+        if ch == " ":
+            out.append(space_char)
+        elif 0x21 <= code <= 0x7E:
+            out.append(chr(code + 0xFEE0))
+        elif space_non_ascii and ch.isalpha():
+            out.append(ch + " ")
+        else:
+            out.append(ch)
+    result = "".join(out)
+    return result.rstrip(" ") if space_non_ascii else result
+
+
+class VaporwavePlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Vaporwave Text"),
+            Input(
+                key="command",
+                text="Command prefix",
+                default=".vw",
+                subtext="Usage: .vw aesthetic -> ａｅｓｔｈｅｔｉｃ",
+            ),
+            Switch(
+                key="wide_spaces",
+                text="Use fullwidth ideographic spaces",
+                default=True,
+                subtext="Replaces regular spaces with wide U+3000 spaces",
+            ),
+            Switch(
+                key="space_non_ascii",
+                text="Space out non-ASCII letters",
+                default=False,
+                subtext="Adds extra spacing between Cyrillic or other non-ASCII letters",
+            ),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        msg = params.message
+        cmd = (self.get_setting("command", ".vw") or ".vw").strip()
+        if not cmd or not (msg.startswith(cmd + " ") or msg.startswith(cmd + "\n")):
+            return HookResult()
+
+        body = msg[len(cmd) + 1:]
+        if not body:
+            return HookResult()
+
+        wide_spaces = bool(self.get_setting("wide_spaces", True))
+        space_non_ascii = bool(self.get_setting("space_non_ascii", False))
+        params.message = _to_vaporwave(body, wide_spaces, space_non_ascii)
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

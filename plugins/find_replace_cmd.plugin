@@ -1,0 +1,131 @@
+"""Perform regex or literal find-and-replace before sending with .sed."""
+
+from __future__ import annotations
+
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.bulletin import BulletinHelper
+from ui.settings import Header, Input, Switch
+
+__id__ = "xogram_find_replace"
+__name__ = "Find & Replace (.sed)"
+__description__ = "Performs regex or literal replacement before sending with .sed /pattern/replacement/ text."
+__author__ = "xogram"
+__version__ = "1.0"
+
+
+def _parse_sed_expr(expr: str):
+    """Parse /pattern/replacement/[flags] <text> supporting escaped delimiters."""
+    if not expr or expr[0] not in "/|#~":
+        return None
+    delim = expr[0]
+    parts = []
+    buf = []
+    i = 1
+    n = len(expr)
+    while i < n and len(parts) < 2:
+        ch = expr[i]
+        if ch == "\\" and i + 1 < n and expr[i + 1] == delim:
+            buf.append(delim)
+            i += 2
+            continue
+        if ch == delim:
+            parts.append("".join(buf))
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+
+    if len(parts) < 2:
+        return None
+
+    # Optional flags immediately following closing delimiter.
+    flags_start = i
+    while i < n and expr[i] in "gimsGIMS":
+        i += 1
+    flags_str = expr[flags_start:i].lower()
+
+    if i >= n or expr[i] not in (" ", "\t", "\n"):
+        return None
+    body = expr[i + 1:]
+    return parts[0], parts[1], flags_str, body
+
+
+class FindReplaceCmdPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Find & Replace (.sed)"),
+            Input(
+                key="command",
+                text="Command prefix",
+                default=".sed",
+                subtext="Usage: .sed /old/new/ text  (supports flags: g, i, m, s)",
+            ),
+            Switch(
+                key="use_regex",
+                text="Treat pattern as regular expression",
+                default=True,
+                subtext="Disable for plain literal text replacement",
+            ),
+            Switch(
+                key="global_default",
+                text="Replace all matches by default",
+                default=True,
+                subtext="When off, only the first match is replaced unless 'g' flag is given",
+            ),
+            Switch(
+                key="case_insensitive",
+                text="Case-insensitive by default",
+                default=False,
+            ),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        msg = params.message
+        cmd = (self.get_setting("command", ".sed") or ".sed").strip()
+        if not cmd or not (msg.startswith(cmd + " ") or msg.startswith(cmd + "\n")):
+            return HookResult()
+
+        rest = msg[len(cmd) + 1:].lstrip(" \t")
+        parsed = _parse_sed_expr(rest)
+        if parsed is None:
+            BulletinHelper.show_error(f"Syntax: {cmd} /pattern/replacement/ text")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        pattern, replacement, flags_str, body = parsed
+        if not pattern:
+            BulletinHelper.show_error("Find pattern cannot be empty")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        use_regex = bool(self.get_setting("use_regex", True))
+        replace_all = bool(self.get_setting("global_default", True)) or ("g" in flags_str)
+        count = 0 if replace_all else 1
+
+        re_flags = 0
+        if bool(self.get_setting("case_insensitive", False)) or ("i" in flags_str):
+            re_flags |= re.IGNORECASE
+        if "m" in flags_str:
+            re_flags |= re.MULTILINE
+        if "s" in flags_str:
+            re_flags |= re.DOTALL
+
+        try:
+            if use_regex:
+                result = re.sub(pattern, replacement, body, count=count, flags=re_flags)
+            else:
+                compiled = re.compile(re.escape(pattern), flags=re_flags)
+                result = compiled.sub(lambda _m: replacement, body, count=count)
+        except re.error as exc:
+            BulletinHelper.show_error(f"Invalid regex: {exc}")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        params.message = result
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

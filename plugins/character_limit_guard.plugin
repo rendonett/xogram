@@ -1,0 +1,131 @@
+"""Character Limit Guard — check outgoing message length, warn, block, or truncate cleanly."""
+
+from __future__ import annotations
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import u16len
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Selector, Switch
+
+__id__ = "xogram_char_limit_guard"
+__name__ = "Character Limit Guard"
+__description__ = "Guard outgoing messages against a configurable character limit with toast warning, cancel, or clean truncation."
+__author__ = "xogram"
+__version__ = "1.0"
+
+
+def _clamp_entities(entities, max_u16: int):
+    if not entities:
+        return entities
+    result = []
+    for ent in entities:
+        offset = getattr(ent, "offset", 0)
+        length = getattr(ent, "length", 0)
+        if offset >= max_u16:
+            continue
+        if offset + length > max_u16:
+            ent.length = max_u16 - offset
+        if ent.length > 0:
+            result.append(ent)
+    return result
+
+
+def _truncate_clean(text: str, limit: int, suffix: str) -> str:
+    if len(text) <= limit:
+        return text
+    if limit <= len(suffix):
+        return text[:limit]
+    budget = limit - len(suffix)
+    cut = text[:budget]
+    # Try to break at a whitespace boundary in the last 20% of the budget
+    ws_idx = cut.rfind(" ")
+    if ws_idx > int(budget * 0.8):
+        cut = cut[:ws_idx]
+    return cut.rstrip() + suffix
+
+
+class CharacterLimitGuardPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook(priority=-40)
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Character Limit Guard"),
+            Switch(
+                key="enabled",
+                text="Enable character limit guard",
+                default=True,
+                subtext="Check outgoing message length before sending.",
+            ),
+            Input(
+                key="max_chars",
+                text="Maximum characters",
+                default="4096",
+                subtext="Telegram's standard message limit is 4096 characters (1024 for captions).",
+            ),
+            Selector(
+                key="mode",
+                text="When limit is exceeded",
+                default=0,
+                items=[
+                    "Warn via toast (still send)",
+                    "Truncate cleanly with ellipsis",
+                    "Block send & show toast",
+                ],
+            ),
+            Divider(),
+            Input(
+                key="ellipsis",
+                text="Truncation suffix",
+                default="…",
+                subtext="Appended when Truncate mode trims a message.",
+            ),
+        ]
+
+    def _max_chars(self) -> int:
+        try:
+            val = int(str(self.get_setting("max_chars", "4096") or "4096").strip())
+        except ValueError:
+            val = 4096
+        return max(20, min(100000, val))
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+
+        text = getattr(params, "message", None)
+        if not isinstance(text, str) or not text:
+            return HookResult()
+
+        limit = self._max_chars()
+        length = len(text)
+        if length <= limit:
+            return HookResult()
+
+        try:
+            mode = int(self.get_setting("mode", 0))
+        except (ValueError, TypeError):
+            mode = 0
+
+        over = length - limit
+        if mode == 2:
+            BulletinHelper.show_error(
+                f"Message too long: {length}/{limit} chars (+{over} over limit). Send cancelled."
+            )
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        if mode == 1:
+            suffix = self.get_setting("ellipsis", "…")
+            if suffix is None:
+                suffix = "…"
+            truncated = _truncate_clean(text, limit, str(suffix))
+            params.message = truncated
+            params.entities = _clamp_entities(getattr(params, "entities", None), u16len(truncated))
+            BulletinHelper.show_info(f"Truncated message from {length} to {len(truncated)} chars")
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+        BulletinHelper.show_info(f"Length warning: {length}/{limit} chars (+{over} over limit)")
+        return HookResult()

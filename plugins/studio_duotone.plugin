@@ -1,0 +1,111 @@
+"""Duotone color-ramp filter with curated presets for xogram Studio."""
+
+import operator
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Selector, Switch
+import xogram_studio
+
+__id__ = "xogram_studio_duotone"
+__name__ = "Studio: Duotone"
+__description__ = "Duotone color-ramp filter with presets (Cyber Cyan/Magenta, Sunset Purple/Gold, Emerald/Midnight, Crimson/Cream)."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_R_LUT = bytes((54 * i) // 255 for i in range(256))
+_G_LUT = bytes((183 * i) // 255 for i in range(256))
+_B_LUT = bytes((18 * i) // 255 for i in range(256))
+
+# (Preset name, shadow RGB, highlight RGB)
+_PRESETS = [
+    ("Cyber Cyan / Magenta", (215, 20, 145), (20, 240, 255)),
+    ("Sunset Purple / Gold", (58, 16, 102), (255, 206, 72)),
+    ("Emerald / Midnight", (10, 22, 48), (46, 232, 154)),
+    ("Crimson / Cream", (145, 14, 34), (255, 244, 218)),
+]
+
+
+def _build_ramp_luts(shadow: tuple, highlight: tuple, boost_contrast: bool):
+    lut_r = bytearray(256)
+    lut_g = bytearray(256)
+    lut_b = bytearray(256)
+    sr, sg, sb = shadow
+    hr, hg, hb = highlight
+    for i in range(256):
+        t = i / 255.0
+        if boost_contrast:
+            # Smoothstep S-curve for punchier duotone contrast
+            t = t * t * (3.0 - 2.0 * t)
+        lut_r[i] = round(sr + (hr - sr) * t)
+        lut_g[i] = round(sg + (hg - sg) * t)
+        lut_b[i] = round(sb + (hb - sb) * t)
+    return bytes(lut_r), bytes(lut_g), bytes(lut_b)
+
+
+class StudioDuotonePlugin(BasePlugin):
+    def on_plugin_load(self):
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.STUDIO_FILTER,
+                text="Duotone Color Ramp",
+                on_click=self.apply,
+            )
+        )
+
+    def on_plugin_unload(self):
+        if getattr(self, "_menu_id", None):
+            self.remove_menu_item(self._menu_id)
+
+    def create_settings(self):
+        return [
+            Header(text="Duotone Filter"),
+            Selector(
+                key="preset",
+                text="Color preset",
+                default=0,
+                items=[name for name, _, _ in _PRESETS],
+            ),
+            Switch(
+                key="boost_contrast",
+                text="S-curve contrast boost",
+                default=True,
+                subtext="Deepen shadows and brighten highlights for punchier duotones",
+            ),
+            Switch(
+                key="swap_colors",
+                text="Swap shadow and highlight colors",
+                default=False,
+            ),
+            Divider(text="Maps pixel luminance to a two-tone gradient while preserving alpha."),
+        ]
+
+    def apply(self, ctx: dict):
+        w, h = xogram_studio.size(ctx)
+        if w <= 0 or h <= 0:
+            return
+
+        idx = int(self.get_setting("preset", 0) or 0)
+        name, shadow, highlight = _PRESETS[idx] if 0 <= idx < len(_PRESETS) else _PRESETS[0]
+        if bool(self.get_setting("swap_colors", False)):
+            shadow, highlight = highlight, shadow
+        boost = bool(self.get_setting("boost_contrast", True))
+
+        lut_r, lut_g, lut_b = _build_ramp_luts(shadow, highlight, boost)
+
+        data = xogram_studio.pixels(ctx)
+        add = operator.add
+        luma = bytes(
+            map(
+                add,
+                map(add, data[0::4].translate(_R_LUT), data[1::4].translate(_G_LUT)),
+                data[2::4].translate(_B_LUT),
+            )
+        )
+
+        data[0::4] = luma.translate(lut_r)
+        data[1::4] = luma.translate(lut_g)
+        data[2::4] = luma.translate(lut_b)
+
+        xogram_studio.save(ctx, data)
+        BulletinHelper.show_success(f"Applied Duotone ({name})")

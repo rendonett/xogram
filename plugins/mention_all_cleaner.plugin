@@ -1,0 +1,123 @@
+"""Mention & Highlight Guard — suppress noisy @all/@everyone pings and alert on highlight words."""
+
+from __future__ import annotations
+
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import u16len
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Selector, Switch
+
+__id__ = "xogram_mention_guard"
+__name__ = "Mention & Highlight Guard"
+__description__ = "Suppress noisy @all/@everyone/@here pings and show a toast alert for custom highlight words."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_MASS_PING_RE = re.compile(r"(?<!\w)@(?:all|everyone|here|channel)\b", re.IGNORECASE)
+
+
+class MentionGuardPlugin(BasePlugin):
+    def on_plugin_load(self):
+        if not hasattr(self, "add_incoming_message_hook"):
+            return
+        self.add_incoming_message_hook()
+
+    def on_plugin_unload(self):
+        if hasattr(self, "remove_incoming_message_hook"):
+            self.remove_incoming_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Mass-Mention Suppression"),
+            Switch(
+                key="suppress_mass_mentions",
+                text="Suppress @all / @everyone / @here",
+                default=True,
+                subtext="Neutralize noisy mass pings in incoming messages.",
+            ),
+            Selector(
+                key="ping_action",
+                text="Suppression mode",
+                default=0,
+                items=["Defang (@all -> [all])", "Remove ping token", "Hide entire message"],
+            ),
+            Divider(text="Keyword Highlight Alerts"),
+            Switch(
+                key="enable_highlights",
+                text="Enable highlight toast alerts",
+                default=True,
+                subtext="Show a toast when an incoming message contains any of your highlight words.",
+            ),
+            Input(
+                key="highlight_words",
+                text="Highlight words (comma-separated)",
+                default="",
+                subtext="Example: urgent, outage, deploy, your_nickname",
+            ),
+            Switch(
+                key="ignore_outgoing",
+                text="Ignore my own messages",
+                default=True,
+            ),
+        ]
+
+    def _check_highlights(self, text: str):
+        if not self.get_setting("enable_highlights", True):
+            return
+        raw = (self.get_setting("highlight_words", "") or "").strip()
+        if not raw:
+            return
+        words = [w.strip() for w in raw.split(",") if w.strip()]
+        if not words:
+            return
+
+        low = text.lower()
+        for word in words:
+            if word.lower() in low:
+                snippet = " ".join(text.split())
+                if len(snippet) > 90:
+                    snippet = snippet[:87] + "..."
+                BulletinHelper.show_info(f"Highlight [{word}]: {snippet}")
+                return
+
+    def on_incoming_message_hook(self, account, message):
+        if self.get_setting("ignore_outgoing", True) and getattr(message, "out", False):
+            return HookResult()
+
+        text = getattr(message, "message", None)
+        if not isinstance(text, str) or not text:
+            return HookResult()
+
+        self._check_highlights(text)
+
+        if not self.get_setting("suppress_mass_mentions", True):
+            return HookResult()
+
+        if not _MASS_PING_RE.search(text):
+            return HookResult()
+
+        try:
+            mode = int(self.get_setting("ping_action", 0))
+        except (ValueError, TypeError):
+            mode = 0
+
+        if mode == 2:
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        if mode == 1:
+            new_text = re.sub(r"[ \t]{2,}", " ", _MASS_PING_RE.sub("", text)).strip()
+            if not new_text:
+                return HookResult(strategy=HookStrategy.CANCEL)
+        else:
+            new_text = _MASS_PING_RE.sub(lambda m: f"[{m.group(0)[1:]}]", text)
+
+        if hasattr(message, "mentioned"):
+            message.mentioned = False
+
+        if hasattr(message, "entities") and message.entities and u16len(new_text) != u16len(text):
+            message.entities = []
+
+        message.message = new_text
+        return HookResult(strategy=HookStrategy.MODIFY, message=message)

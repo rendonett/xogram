@@ -1,0 +1,105 @@
+"""Warm vintage sepia tone filter for xogram Studio."""
+
+import operator
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Selector
+import xogram_studio
+
+__id__ = "xogram_studio_sepia"
+__name__ = "Studio: Sepia"
+__description__ = "Warm vintage sepia tone filter using fast precomputed channel LUTs."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_STRENGTHS = [1.0, 0.75, 0.5]
+
+# Half-scaled sepia matrix LUTs so per-pixel sums never exceed 255:
+# R' = 0.393*R + 0.769*G + 0.189*B  (max half-sum = 172)
+# G' = 0.349*R + 0.686*G + 0.168*B  (max half-sum = 154)
+# B' = 0.272*R + 0.534*G + 0.131*B  (max half-sum = 119)
+_RR = bytes(round(0.393 * 0.5 * i) for i in range(256))
+_RG = bytes(round(0.769 * 0.5 * i) for i in range(256))
+_RB = bytes(round(0.189 * 0.5 * i) for i in range(256))
+
+_GR = bytes(round(0.349 * 0.5 * i) for i in range(256))
+_GG = bytes(round(0.686 * 0.5 * i) for i in range(256))
+_GB = bytes(round(0.168 * 0.5 * i) for i in range(256))
+
+_BR = bytes(round(0.272 * 0.5 * i) for i in range(256))
+_BG = bytes(round(0.534 * 0.5 * i) for i in range(256))
+_BB = bytes(round(0.131 * 0.5 * i) for i in range(256))
+
+_DOUBLE_CLAMP = bytes(min(255, i * 2) for i in range(256))
+
+
+def _blend_channel(orig: bytearray, target: bytes, mix_w: int, keep_w: int) -> bytes:
+    keep_lut = bytes((i * keep_w) // 255 for i in range(256))
+    mix_lut = bytes((i * mix_w) // 255 for i in range(256))
+    return bytes(map(operator.add, orig.translate(keep_lut), target.translate(mix_lut)))
+
+
+class StudioSepiaPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.STUDIO_FILTER,
+                text="Sepia Tone",
+                on_click=self.apply,
+            )
+        )
+
+    def on_plugin_unload(self):
+        if getattr(self, "_menu_id", None):
+            self.remove_menu_item(self._menu_id)
+
+    def create_settings(self):
+        return [
+            Header(text="Sepia Filter"),
+            Selector(
+                key="strength",
+                text="Sepia strength",
+                default=0,
+                items=["100% (Classic Vintage)", "75% (Warm)", "50% (Subtle)"],
+            ),
+            Divider(text="Applies classic warm sepia color grading while preserving alpha."),
+        ]
+
+    def apply(self, ctx: dict):
+        w, h = xogram_studio.size(ctx)
+        if w <= 0 or h <= 0:
+            return
+
+        data = xogram_studio.pixels(ctx)
+        r_ch = data[0::4]
+        g_ch = data[1::4]
+        b_ch = data[2::4]
+
+        add = operator.add
+        sep_r = bytes(
+            map(add, map(add, r_ch.translate(_RR), g_ch.translate(_RG)), b_ch.translate(_RB))
+        ).translate(_DOUBLE_CLAMP)
+        sep_g = bytes(
+            map(add, map(add, r_ch.translate(_GR), g_ch.translate(_GG)), b_ch.translate(_GB))
+        ).translate(_DOUBLE_CLAMP)
+        sep_b = bytes(
+            map(add, map(add, r_ch.translate(_BR), g_ch.translate(_BG)), b_ch.translate(_BB))
+        ).translate(_DOUBLE_CLAMP)
+
+        idx = int(self.get_setting("strength", 0) or 0)
+        strength = _STRENGTHS[idx] if 0 <= idx < len(_STRENGTHS) else 1.0
+
+        if strength >= 1.0:
+            data[0::4] = sep_r
+            data[1::4] = sep_g
+            data[2::4] = sep_b
+        else:
+            mix_w = round(255 * strength)
+            keep_w = 255 - mix_w
+            data[0::4] = _blend_channel(r_ch, sep_r, mix_w, keep_w)
+            data[1::4] = _blend_channel(g_ch, sep_g, mix_w, keep_w)
+            data[2::4] = _blend_channel(b_ch, sep_b, mix_w, keep_w)
+
+        xogram_studio.save(ctx, data)
+        BulletinHelper.show_success(f"Applied Sepia ({int(strength * 100)}%)")

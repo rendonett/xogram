@@ -1,0 +1,142 @@
+"""Classic Magic 8-Ball fortune teller in English and Russian."""
+
+import random
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Selector, Switch
+
+__id__ = "xogram_magic_8ball"
+__name__ = "Magic 8-Ball"
+__description__ = "Ask a yes/no question with .8ball <question> for a classic EN or RU Magic 8-Ball answer."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_CYRILLIC_RE = re.compile(r"[А-Яа-яЁё]")
+
+# (answer, mood): mood in ("pos", "neu", "neg")
+_ANSWERS_EN = [
+    ("It is certain.", "pos"),
+    ("It is decidedly so.", "pos"),
+    ("Without a doubt.", "pos"),
+    ("Yes — definitely.", "pos"),
+    ("You may rely on it.", "pos"),
+    ("As I see it, yes.", "pos"),
+    ("Most likely.", "pos"),
+    ("Outlook good.", "pos"),
+    ("Yes.", "pos"),
+    ("Signs point to yes.", "pos"),
+    ("Reply hazy, try again.", "neu"),
+    ("Ask again later.", "neu"),
+    ("Better not tell you now.", "neu"),
+    ("Cannot predict now.", "neu"),
+    ("Concentrate and ask again.", "neu"),
+    ("Don't count on it.", "neg"),
+    ("My reply is no.", "neg"),
+    ("My sources say no.", "neg"),
+    ("Outlook not so good.", "neg"),
+    ("Very doubtful.", "neg"),
+]
+
+_ANSWERS_RU = [
+    ("Бесспорно.", "pos"),
+    ("Предрешено.", "pos"),
+    ("Никаких сомнений.", "pos"),
+    ("Определённо да.", "pos"),
+    ("Можешь быть уверен в этом.", "pos"),
+    ("Мне кажется — да.", "pos"),
+    ("Вероятнее всего.", "pos"),
+    ("Хорошие перспективы.", "pos"),
+    ("Знаки говорят — да.", "pos"),
+    ("Да.", "pos"),
+    ("Пока не ясно, попробуй снова.", "neu"),
+    ("Спроси позже.", "neu"),
+    ("Лучше не рассказывать.", "neu"),
+    ("Сейчас нельзя предсказать.", "neu"),
+    ("Сконцентрируйся и спроси опять.", "neu"),
+    ("Даже не думай.", "neg"),
+    ("Мой ответ — нет.", "neg"),
+    ("По моим данным — нет.", "neg"),
+    ("Перспективы не очень хорошие.", "neg"),
+    ("Весьма сомнительно.", "neg"),
+]
+
+_MOOD_ICONS = {"pos": "🟢", "neu": "🟡", "neg": "🔴"}
+
+
+class Magic8BallPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Magic 8-Ball"),
+            Input(
+                key="prefix",
+                text="Command prefix",
+                default=".",
+                subtext="Prefix for the 8ball command (default: .)",
+            ),
+            Selector(
+                key="language",
+                text="Answer language",
+                default=0,
+                items=["Auto-detect (EN / RU)", "English", "Русский"],
+            ),
+            Switch(
+                key="include_question",
+                text="Include original question",
+                default=True,
+                subtext="Show the asked question above the 8-Ball answer",
+            ),
+            Switch(
+                key="show_mood",
+                text="Show answer indicator",
+                default=True,
+                subtext="Prefix answer with 🟢 / 🟡 / 🔴 based on sentiment",
+            ),
+            Divider(text="Usage: .8ball Will this deploy cleanly?"),
+        ]
+
+    def _prefix(self) -> str:
+        raw = str(self.get_setting("prefix", ".") or ".").strip()
+        return raw or "."
+
+    def _pick_bank(self, question: str):
+        lang = int(self.get_setting("language", 0) or 0)
+        if lang == 1:
+            return _ANSWERS_EN
+        if lang == 2:
+            return _ANSWERS_RU
+        return _ANSWERS_RU if _CYRILLIC_RE.search(question) else _ANSWERS_EN
+
+    def on_send_message_hook(self, account, params):
+        text = getattr(params, "message", None)
+        if not isinstance(text, str):
+            return HookResult()
+
+        stripped = text.strip()
+        prefix = self._prefix()
+        if not stripped.startswith(prefix):
+            return HookResult()
+
+        body = stripped[len(prefix):]
+        parts = body.split(None, 1)
+        if not parts or parts[0].lower() not in ("8ball", "8b"):
+            return HookResult()
+
+        question = parts[1].strip() if len(parts) > 1 else ""
+        if not question:
+            BulletinHelper.show_error(f"Usage: {prefix}8ball <question>")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        answer, mood = random.choice(self._pick_bank(question))
+        mood_badge = f"{_MOOD_ICONS[mood]} " if bool(self.get_setting("show_mood", True)) else ""
+
+        if bool(self.get_setting("include_question", True)):
+            params.message = f"🎱 {question}\n{mood_badge}{answer}"
+        else:
+            params.message = f"🎱 {mood_badge}{answer}"
+
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

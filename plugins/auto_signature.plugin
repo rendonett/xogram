@@ -1,0 +1,95 @@
+"""Auto Signature — append a configurable signature to outgoing messages."""
+
+from __future__ import annotations
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Divider, Header, Input, Selector, Switch
+
+__id__ = "xogram_auto_signature"
+__name__ = "Auto Signature"
+__description__ = "Append a customizable signature to outgoing messages (skips ! and / commands)."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_SEPARATORS = ("\n", "\n\n", " ")
+
+
+class AutoSignaturePlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook(priority=-50)
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Auto Signature"),
+            Switch(
+                key="enabled",
+                text="Enable auto signature",
+                default=False,
+                subtext="Off by default. Toggle on to append your signature to outgoing messages.",
+            ),
+            Input(
+                key="signature",
+                text="Signature text",
+                default="— sent via xogram",
+                subtext="Text appended to the end of outgoing messages.",
+            ),
+            Selector(
+                key="separator",
+                text="Separator",
+                default=0,
+                items=["New line (\\n)", "Blank line (\\n\\n)", "Single space"],
+            ),
+            Divider(text="Exclusions"),
+            Switch(
+                key="skip_dot_commands",
+                text="Skip dot commands (.)",
+                default=True,
+                subtext="Messages starting with '!' or '/' are always skipped.",
+            ),
+            Input(
+                key="min_length",
+                text="Minimum message length",
+                default="0",
+                subtext="Only append signature if message has at least this many characters (0 = always).",
+            ),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("enabled", False):
+            return HookResult()
+
+        text = getattr(params, "message", None)
+        if not isinstance(text, str) or not text.strip():
+            return HookResult()
+
+        stripped = text.lstrip()
+        if stripped.startswith(("!", "/")):
+            return HookResult()
+        if self.get_setting("skip_dot_commands", True) and stripped.startswith("."):
+            return HookResult()
+
+        signature = (self.get_setting("signature", "— sent via xogram") or "").strip()
+        if not signature:
+            return HookResult()
+
+        try:
+            min_len = max(0, int(str(self.get_setting("min_length", "0") or "0").strip()))
+        except ValueError:
+            min_len = 0
+        if len(text) < min_len:
+            return HookResult()
+
+        if text.rstrip().endswith(signature):
+            return HookResult()
+
+        sep_idx = self.get_setting("separator", 0)
+        try:
+            sep = _SEPARATORS[int(sep_idx)]
+        except (ValueError, IndexError, TypeError):
+            sep = "\n"
+
+        params.message = f"{text}{sep}{signature}"
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

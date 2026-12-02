@@ -89,6 +89,9 @@ fi
 command -v mold   >/dev/null && extra+=(-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=mold -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=mold)
 
 echo "== configure ($BUILD_TYPE, -j$JOBS)"
+if [[ -d "$DEPS/tdesktop-rust" ]]; then
+  extra+=(-DCMAKE_PREFIX_PATH="$DEPS/tdesktop-rust")
+fi
 cmake -S "$CLIENT" -B "$BUILD/client" -G Ninja -Wno-dev \
   -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
   -DCMAKE_INSTALL_PREFIX="$ROOT/dist" \

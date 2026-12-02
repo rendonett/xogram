@@ -1,0 +1,179 @@
+"""HTTP status code reference and search plugin (.http)."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, Tuple
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Selector, Switch
+
+__id__ = "xogram_http_status"
+__name__ = "HTTP Status Lookup"
+__description__ = "Looks up or searches HTTP status codes with descriptions via .http"
+__author__ = "xogram"
+__version__ = "1.0"
+
+_MAX_RESULTS_OPTIONS = ["5", "10", "15"]
+
+_CATEGORIES = {
+    1: "1xx Informational",
+    2: "2xx Success",
+    3: "3xx Redirection",
+    4: "4xx Client Error",
+    5: "5xx Server Error",
+}
+
+_STATUS_CODES: Dict[int, Tuple[str, str]] = {
+    100: ("Continue", "Initial part of request received; client should proceed with the body."),
+    101: ("Switching Protocols", "Server agrees to switch protocols per the Upgrade header."),
+    102: ("Processing", "WebDAV: server received the request and is still processing it."),
+    103: ("Early Hints", "Returns preliminary headers (e.g. Link preload) before the final response."),
+    200: ("OK", "Request succeeded."),
+    201: ("Created", "Request succeeded and a new resource was created."),
+    202: ("Accepted", "Request accepted for processing, but processing is not yet complete."),
+    203: ("Non-Authoritative Information", "Returned metadata was transformed by a proxy."),
+    204: ("No Content", "Request succeeded with no response body to return."),
+    205: ("Reset Content", "Request succeeded; client should reset the document view."),
+    206: ("Partial Content", "Server is delivering part of the resource per Range header."),
+    207: ("Multi-Status", "WebDAV: body contains status codes for multiple sub-operations."),
+    208: ("Already Reported", "WebDAV: members already enumerated in an earlier response."),
+    226: ("IM Used", "Server fulfilled a GET request with instance-manipulations applied."),
+    300: ("Multiple Choices", "Request has more than one possible representation."),
+    301: ("Moved Permanently", "Resource has permanently moved to the URI in the Location header."),
+    302: ("Found", "Resource temporarily resides at the URI in the Location header."),
+    303: ("See Other", "Client should retrieve the result via GET at the Location URI."),
+    304: ("Not Modified", "Cached resource has not changed since the conditional headers."),
+    307: ("Temporary Redirect", "Temporary redirect preserving the original HTTP method and body."),
+    308: ("Permanent Redirect", "Permanent redirect preserving the original HTTP method and body."),
+    400: ("Bad Request", "Server cannot process the request due to client syntax/validation error."),
+    401: ("Unauthorized", "Authentication is required or provided credentials are invalid."),
+    402: ("Payment Required", "Reserved for future payment-gated access."),
+    403: ("Forbidden", "Client is authenticated/known but lacks permission for the resource."),
+    404: ("Not Found", "Requested resource could not be found on the server."),
+    405: ("Method Not Allowed", "HTTP method is not supported for the target resource."),
+    406: ("Not Acceptable", "Server cannot produce a response matching Accept headers."),
+    407: ("Proxy Authentication Required", "Client must first authenticate with the proxy."),
+    408: ("Request Timeout", "Server timed out waiting for the client to finish sending the request."),
+    409: ("Conflict", "Request conflicts with the current state of the target resource."),
+    410: ("Gone", "Resource is permanently deleted and will not be available again."),
+    411: ("Length Required", "Request rejected because Content-Length header is missing."),
+    412: ("Precondition Failed", "One or more conditional request headers evaluated to false."),
+    413: ("Content Too Large", "Request payload exceeds server limits."),
+    414: ("URI Too Long", "Request target URI is longer than the server will interpret."),
+    415: ("Unsupported Media Type", "Request payload format is not supported by the server."),
+    416: ("Range Not Satisfiable", "Requested byte range cannot be fulfilled."),
+    417: ("Expectation Failed", "Server cannot meet the Expect request-header requirements."),
+    418: ("I'm a Teapot", "RFC 2324: server refuses to brew coffee because it is a teapot."),
+    421: ("Misdirected Request", "Request was directed at a server unable to produce a response."),
+    422: ("Unprocessable Content", "Request is well-formed but has semantic validation errors."),
+    423: ("Locked", "WebDAV: target resource is locked."),
+    424: ("Failed Dependency", "WebDAV: request failed because a prior dependent action failed."),
+    425: ("Too Early", "Server refuses to risk processing a replayed early-data request."),
+    426: ("Upgrade Required", "Client must switch to a different protocol (e.g. TLS)."),
+    428: ("Precondition Required", "Origin server requires the request to be conditional."),
+    429: ("Too Many Requests", "Client has sent too many requests (rate limit exceeded)."),
+    431: ("Request Header Fields Too Large", "Headers exceed maximum allowed size."),
+    451: ("Unavailable For Legal Reasons", "Access denied due to legal or censorship demands."),
+    500: ("Internal Server Error", "Server encountered an unexpected condition."),
+    501: ("Not Implemented", "Server does not support the functionality required."),
+    502: ("Bad Gateway", "Gateway/proxy received an invalid response from an upstream server."),
+    503: ("Service Unavailable", "Server is temporarily overloaded or under maintenance."),
+    504: ("Gateway Timeout", "Gateway/proxy did not receive a timely response from upstream."),
+    505: ("HTTP Version Not Supported", "Server does not support the HTTP protocol version used."),
+    506: ("Variant Also Negotiates", "Internal content negotiation configuration error."),
+    507: ("Insufficient Storage", "WebDAV: server cannot store the representation."),
+    508: ("Loop Detected", "WebDAV: infinite loop detected while processing the request."),
+    510: ("Not Extended", "Further extensions to the request are required."),
+    511: ("Network Authentication Required", "Client needs to authenticate to gain network access (captive portal)."),
+}
+
+
+class HttpStatusLookupPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="HTTP Status Lookup (.http)"),
+            Switch(
+                key="show_category",
+                text="Show status category (1xx–5xx)",
+                default=True,
+            ),
+            Selector(
+                key="max_search_results",
+                text="Max search results",
+                default=1,
+                items=_MAX_RESULTS_OPTIONS,
+            ),
+            Divider(text="Usage: .http 418 | .http search timeout | .http 4xx"),
+        ]
+
+    def on_send_message_hook(self, account: int, params: Any) -> HookResult:
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        text = params.message.strip()
+        if not (text == ".http" or text.startswith(".http ")):
+            return HookResult()
+
+        arg = text[5:].strip()
+        if not arg:
+            BulletinHelper.show_error("Usage: .http <code> or .http search <term>")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        show_cat = bool(self.get_setting("show_category", True))
+
+        if arg.isdigit():
+            code = int(arg)
+            entry = _STATUS_CODES.get(code)
+            if entry is None:
+                BulletinHelper.show_error(f"Unknown HTTP status code: {code}")
+                return HookResult(strategy=HookStrategy.CANCEL)
+            phrase, desc = entry
+            lines = [f"HTTP {code} {phrase}"]
+            if show_cat:
+                lines.append(f"Category: {_CATEGORIES.get(code // 100, 'Unknown')}")
+            lines.append(desc)
+            params.message = "\n".join(lines)
+            params.entities = []
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+        query = arg[7:].strip() if arg.lower().startswith("search ") else arg
+        if not query:
+            BulletinHelper.show_error("Usage: .http search <term>")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        q_low = query.lower()
+        idx = int(self.get_setting("max_search_results", 1) or 0)
+        limit = int(_MAX_RESULTS_OPTIONS[idx]) if 0 <= idx < len(_MAX_RESULTS_OPTIONS) else 10
+
+        matches = []
+        if len(q_low) == 3 and q_low[0] in "12345" and q_low[1:] == "xx":
+            prefix = int(q_low[0])
+            for code, (phrase, desc) in sorted(_STATUS_CODES.items()):
+                if code // 100 == prefix:
+                    matches.append((code, phrase, desc))
+        else:
+            for code, (phrase, desc) in sorted(_STATUS_CODES.items()):
+                if q_low in str(code) or q_low in phrase.lower() or q_low in desc.lower():
+                    matches.append((code, phrase, desc))
+
+        if not matches:
+            BulletinHelper.show_error(f"No HTTP status codes matching '{query}'")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        shown = matches[:limit]
+        lines = [f"HTTP matches for '{query}' ({len(matches)}):"]
+        for code, phrase, desc in shown:
+            lines.append(f"• {code} {phrase} — {desc}")
+        if len(matches) > limit:
+            lines.append(f"... +{len(matches) - limit} more")
+
+        params.message = "\n".join(lines)
+        params.entities = []
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

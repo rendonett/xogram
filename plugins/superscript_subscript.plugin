@@ -1,0 +1,152 @@
+"""Convert text into Unicode superscripts and subscripts via commands or inline syntax."""
+
+from __future__ import annotations
+
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Divider, Header, Input, Switch
+
+__id__ = "xogram_super_sub"
+__name__ = "Superscript & Subscript"
+__description__ = "Converts .sup / .sub commands or inline ^word / _word into Unicode superscripts and subscripts."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_SUP_MAP = str.maketrans({
+    "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴",
+    "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹",
+    "+": "⁺", "-": "⁻", "=": "⁼", "(": "⁽", ")": "⁾",
+    "a": "ᵃ", "b": "ᵇ", "c": "ᶜ", "d": "ᵈ", "e": "ᵉ",
+    "f": "ᶠ", "g": "ᵍ", "h": "ʰ", "i": "ⁱ", "j": "ʲ",
+    "k": "ᵏ", "l": "ˡ", "m": "ᵐ", "n": "ⁿ", "o": "ᵒ",
+    "p": "ᵖ", "r": "ʳ", "s": "ˢ", "t": "ᵗ", "u": "ᵘ",
+    "v": "ᵛ", "w": "ʷ", "x": "ˣ", "y": "ʸ", "z": "ᶻ",
+    "A": "ᴬ", "B": "ᴮ", "D": "ᴰ", "E": "ᴱ", "G": "ᴳ",
+    "H": "ᴴ", "I": "ᴵ", "J": "ᴶ", "K": "ᴷ", "L": "ᴸ",
+    "M": "ᴹ", "N": "ᴺ", "O": "ᴼ", "P": "ᴾ", "R": "ᴿ",
+    "T": "ᵀ", "U": "ᵁ", "V": "ⱽ", "W": "ᵂ",
+})
+
+_SUB_MAP = str.maketrans({
+    "0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄",
+    "5": "₅", "6": "₆", "7": "₇", "8": "₈", "9": "₉",
+    "+": "₊", "-": "₋", "=": "₌", "(": "₍", ")": "₎",
+    "a": "ₐ", "e": "ₑ", "h": "ₕ", "i": "ᵢ", "j": "ⱼ",
+    "k": "ₖ", "l": "ₗ", "m": "ₘ", "n": "ₙ", "o": "ₒ",
+    "p": "ₚ", "r": "ᵣ", "s": "ₛ", "t": "ₜ", "u": "ᵤ",
+    "v": "ᵥ", "x": "ₓ",
+    "A": "ₐ", "E": "ₑ", "H": "ₕ", "I": "ᵢ", "J": "ⱼ",
+    "K": "ₖ", "L": "ₗ", "M": "ₘ", "N": "ₙ", "O": "ₒ",
+    "P": "ₚ", "R": "ᵣ", "S": "ₛ", "T": "ₜ", "U": "ᵤ",
+    "V": "ᵥ", "X": "ₓ",
+})
+
+_SKIP_RE = re.compile(r"(```[\s\S]*?```|`[^`\n]+`|https?://\S+|www\.\S+)", re.IGNORECASE)
+# Inline: ^{...}, _{...}, ^word, _word (start/space before _word, or _digits after letter like H_2O)
+_INLINE_RE = re.compile(
+    r"\^\{([^}\n]+)\}"
+    r"|_\{([^}\n]+)\}"
+    r"|\^([0-9A-Za-z+\-=()]+)"
+    r"|(?<![0-9A-Za-z_])_([0-9A-Za-z+\-=()]+)"
+    r"|(?<=[A-Za-z])_([0-9+\-]+)"
+)
+
+
+def _to_sup(text: str) -> str:
+    return text.translate(_SUP_MAP)
+
+
+def _to_sub(text: str) -> str:
+    return text.translate(_SUB_MAP)
+
+
+def _replace_inline_segment(seg: str) -> str:
+    def _repl(m: re.Match) -> str:
+        if m.group(1) is not None:
+            return _to_sup(m.group(1))
+        if m.group(2) is not None:
+            return _to_sub(m.group(2))
+        if m.group(3) is not None:
+            return _to_sup(m.group(3))
+        if m.group(4) is not None:
+            return _to_sub(m.group(4))
+        if m.group(5) is not None:
+            return _to_sub(m.group(5))
+        return m.group(0)
+
+    return _INLINE_RE.sub(_repl, seg)
+
+
+def _apply_inline(text: str) -> str:
+    parts = _SKIP_RE.split(text)
+    return "".join(
+        part if idx % 2 == 1 else _replace_inline_segment(part)
+        for idx, part in enumerate(parts)
+    )
+
+
+class SuperSubPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Superscript & Subscript"),
+            Switch(
+                key="enabled",
+                text="Enable Superscript & Subscript",
+                default=True,
+            ),
+            Input(
+                key="sup_command",
+                text="Superscript command",
+                default=".sup",
+                subtext="Usage: .sup 2026 -> ²⁰²⁶",
+            ),
+            Input(
+                key="sub_command",
+                text="Subscript command",
+                default=".sub",
+                subtext="Usage: .sub H2O -> ₕ₂ₒ",
+            ),
+            Divider(text="Inline Conversion"),
+            Switch(
+                key="inline_enabled",
+                text="Enable inline ^word and _word conversion",
+                default=True,
+                subtext="Examples: x^2, 2^{10}, H_2O, CO_2, _note (preserves snake_case)",
+            ),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        msg = params.message
+        sup_cmd = (self.get_setting("sup_command", ".sup") or ".sup").strip()
+        sub_cmd = (self.get_setting("sub_command", ".sub") or ".sub").strip()
+
+        if sup_cmd and (msg.startswith(sup_cmd + " ") or msg.startswith(sup_cmd + "\n")):
+            body = msg[len(sup_cmd) + 1:]
+            if body:
+                params.message = _to_sup(body)
+                return HookResult(strategy=HookStrategy.MODIFY, params=params)
+            return HookResult()
+
+        if sub_cmd and (msg.startswith(sub_cmd + " ") or msg.startswith(sub_cmd + "\n")):
+            body = msg[len(sub_cmd) + 1:]
+            if body:
+                params.message = _to_sub(body)
+                return HookResult(strategy=HookStrategy.MODIFY, params=params)
+            return HookResult()
+
+        if self.get_setting("inline_enabled", True) and not msg.startswith("/"):
+            converted = _apply_inline(msg)
+            if converted != msg:
+                params.message = converted
+                return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+        return HookResult()

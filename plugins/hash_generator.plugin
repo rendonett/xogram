@@ -1,0 +1,112 @@
+"""Cryptographic hash digest generator plugin (.hash)."""
+
+from __future__ import annotations
+
+import hashlib
+from typing import Any
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import RawEntity, TLEntityType, u16len
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Selector, Switch
+
+__id__ = "xogram_hash_gen"
+__name__ = "Hash Generator"
+__description__ = "Computes md5, sha1, sha256, sha512, or blake2b digests via .hash"
+__author__ = "xogram"
+__version__ = "1.0"
+
+_ALGOS = ["sha256", "md5", "sha1", "sha512", "blake2b"]
+_ALGO_SET = set(_ALGOS)
+
+
+def _compute_hash(algo: str, text: str) -> str:
+    h = hashlib.new(algo)
+    h.update(text.encode("utf-8"))
+    return h.hexdigest()
+
+
+class HashGeneratorPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Hash Generator (.hash)"),
+            Selector(
+                key="default_algo",
+                text="Default algorithm",
+                default=0,
+                items=[a.upper() for a in _ALGOS],
+            ),
+            Switch(
+                key="show_algo_prefix",
+                text="Prefix output with algorithm name",
+                subtext="Send 'sha256: <hex>' instead of bare digest",
+                default=True,
+            ),
+            Switch(
+                key="uppercase",
+                text="Uppercase hex digest",
+                default=False,
+            ),
+            Switch(
+                key="monospace",
+                text="Format digest as inline code",
+                default=True,
+            ),
+            Divider(text="Usage: .hash [md5|sha1|sha256|sha512|blake2b] <text>"),
+        ]
+
+    def on_send_message_hook(self, account: int, params: Any) -> HookResult:
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        text = params.message.strip()
+        if not (text == ".hash" or text.startswith(".hash ") or text.startswith(".hash\n")):
+            return HookResult()
+
+        rest = text[5:].strip()
+        if not rest:
+            BulletinHelper.show_error("Usage: .hash [md5|sha1|sha256|sha512|blake2b] <text>")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        idx = int(self.get_setting("default_algo", 0) or 0)
+        algo = _ALGOS[idx] if 0 <= idx < len(_ALGOS) else "sha256"
+        payload = rest
+
+        first, sep, tail = rest.partition(" ")
+        if sep and first.lower() in _ALGO_SET and tail.strip():
+            algo = first.lower()
+            payload = tail
+
+        digest = _compute_hash(algo, payload)
+        if bool(self.get_setting("uppercase", False)):
+            digest = digest.upper()
+
+        show_prefix = bool(self.get_setting("show_algo_prefix", True))
+        use_code = bool(self.get_setting("monospace", True))
+
+        if show_prefix:
+            prefix = f"{algo}: "
+            out = prefix + digest
+            params.message = out
+            if use_code:
+                params.entities = [
+                    RawEntity(TLEntityType.CODE, u16len(prefix), u16len(digest)).to_tlrpc_object()
+                ]
+            else:
+                params.entities = []
+        else:
+            params.message = digest
+            if use_code:
+                params.entities = [
+                    RawEntity(TLEntityType.CODE, 0, u16len(digest)).to_tlrpc_object()
+                ]
+            else:
+                params.entities = []
+
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

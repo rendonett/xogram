@@ -1,0 +1,193 @@
+"""Sort Markdown task lists so unchecked tasks come before completed ones."""
+
+import re
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Selector, Switch
+import xogram_notes
+
+__id__ = "xogram_notes_task_sorter"
+__name__ = "Notes: Task Sorter"
+__description__ = "Sort consecutive Markdown task blocks so unchecked (- [ ]) tasks come before completed (- [x]) tasks."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_TASK_RE = re.compile(r"^([ \t]*)(?:[-*+]|\d+\.)\s+\[([ xX])\]\s*(.*)$")
+_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+
+
+def _indent_len(line: str) -> int:
+    expanded = line.expandtabs(4)
+    return len(expanded) - len(expanded.lstrip(" "))
+
+
+def _sort_task_text(
+    text: str,
+    completed_first: bool,
+    alpha_sort: bool,
+    keep_children: bool,
+):
+    lines = text.splitlines(keepends=True)
+    out = []
+    i = 0
+    n = len(lines)
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    blocks_sorted = 0
+    tasks_total = 0
+
+    while i < n:
+        line = lines[i]
+        stripped = line.rstrip("\r\n")
+
+        fence_m = _FENCE_RE.match(stripped)
+        if fence_m:
+            marker = fence_m.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_char = marker[0]
+                fence_len = len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len:
+                in_fence = False
+            out.append(line)
+            i += 1
+            continue
+
+        if in_fence:
+            out.append(line)
+            i += 1
+            continue
+
+        m = _TASK_RE.match(stripped)
+        if not m:
+            out.append(line)
+            i += 1
+            continue
+
+        base_indent = _indent_len(stripped)
+        items = []
+
+        while i < n:
+            cur_raw = lines[i]
+            cur = cur_raw.rstrip("\r\n")
+            cur_m = _TASK_RE.match(cur)
+            if not cur_m or _indent_len(cur) != base_indent:
+                break
+
+            done = cur_m.group(2).lower() == "x"
+            label = cur_m.group(3).strip().lower()
+            group_lines = [cur_raw]
+            i += 1
+
+            if keep_children:
+                while i < n:
+                    nxt_raw = lines[i]
+                    nxt = nxt_raw.rstrip("\r\n")
+                    if not nxt.strip():
+                        break
+                    if _indent_len(nxt) > base_indent:
+                        group_lines.append(nxt_raw)
+                        i += 1
+                    else:
+                        break
+
+            items.append((done, label, group_lines))
+
+        if len(items) > 1:
+            def _key(entry):
+                done_flag, lbl, _ = entry
+                status_rank = (0 if done_flag else 1) if completed_first else (1 if done_flag else 0)
+                return (status_rank, lbl) if alpha_sort else (status_rank,)
+
+            sorted_items = sorted(items, key=_key)
+            if sorted_items != items:
+                blocks_sorted += 1
+            tasks_total += len(items)
+            for _, _, grp in sorted_items:
+                out.extend(grp)
+        else:
+            for _, _, grp in items:
+                out.extend(grp)
+
+    return "".join(out), blocks_sorted, tasks_total
+
+
+class NotesTaskSorterPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.NOTES_MENU,
+                text="Sort Tasks (Unchecked First)",
+                on_click=self.run,
+            )
+        )
+
+    def on_plugin_unload(self):
+        if getattr(self, "_menu_id", None):
+            self.remove_menu_item(self._menu_id)
+
+    def create_settings(self):
+        return [
+            Header(text="Task Sorter"),
+            Selector(
+                key="order",
+                text="Sort order",
+                default=0,
+                items=["Unchecked first (- [ ] before - [x])", "Completed first (- [x] before - [ ])"],
+            ),
+            Switch(
+                key="alphabetical",
+                text="Sort alphabetically within each group",
+                default=False,
+                subtext="When off, preserves original relative order inside unchecked/done groups",
+            ),
+            Switch(
+                key="keep_children",
+                text="Keep indented sub-items with parent task",
+                default=True,
+                subtext="Move nested notes or subtasks together with their parent task",
+            ),
+            Switch(
+                key="selection_only",
+                text="Sort only selection when text is highlighted",
+                default=True,
+            ),
+            Divider(text="Skips fenced code blocks and keeps task sections separated."),
+        ]
+
+    def run(self, ctx: dict):
+        state = xogram_notes.current()
+        selection = ctx.get("selection") if ctx.get("selection") is not None else state.get("selection", "")
+        full_text = ctx.get("text") if ctx.get("text") is not None else state.get("text", "")
+
+        use_selection = bool(self.get_setting("selection_only", True)) and bool(selection)
+        target = selection if use_selection else full_text
+        if not target:
+            BulletinHelper.show_error("Open a note with Markdown tasks first")
+            return
+
+        completed_first = int(self.get_setting("order", 0) or 0) == 1
+        alpha_sort = bool(self.get_setting("alphabetical", False))
+        keep_children = bool(self.get_setting("keep_children", True))
+
+        sorted_text, blocks_changed, tasks_total = _sort_task_text(
+            target, completed_first, alpha_sort, keep_children
+        )
+
+        if sorted_text == target:
+            BulletinHelper.show_info("Tasks are already sorted")
+            return
+
+        ok = (
+            xogram_notes.replace_selection(sorted_text)
+            if use_selection
+            else xogram_notes.set_text(sorted_text)
+        )
+        if ok:
+            BulletinHelper.show_success(
+                f"Sorted {blocks_changed} task block(s) ({tasks_total} tasks)"
+            )
+        else:
+            BulletinHelper.show_error("Could not update note text")

@@ -1,0 +1,104 @@
+"""ICAO / NATO phonetic alphabet speller plugin (.nato)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Selector, Switch
+
+__id__ = "xogram_nato"
+__name__ = "NATO Phonetic"
+__description__ = "Spells text in the ICAO/NATO phonetic alphabet with .nato <text>"
+__author__ = "xogram"
+__version__ = "1.0"
+
+_NATO_LETTERS = {
+    "A": "Alfa", "B": "Bravo", "C": "Charlie", "D": "Delta", "E": "Echo",
+    "F": "Foxtrot", "G": "Golf", "H": "Hotel", "I": "India", "J": "Juliett",
+    "K": "Kilo", "L": "Lima", "M": "Mike", "N": "November", "O": "Oscar",
+    "P": "Papa", "Q": "Quebec", "R": "Romeo", "S": "Sierra", "T": "Tango",
+    "U": "Uniform", "V": "Victor", "W": "Whiskey", "X": "X-ray", "Y": "Yankee",
+    "Z": "Zulu",
+}
+
+_NATO_DIGITS = {
+    "0": "Zero", "1": "One", "2": "Two", "3": "Three", "4": "Four",
+    "5": "Five", "6": "Six", "7": "Seven", "8": "Eight", "9": "Niner",
+}
+
+_SEPARATORS = [" - ", " ", "\n"]
+
+
+def _spell_nato(text: str, sep: str, include_digits: bool) -> str:
+    words = text.split()
+    spelled_words = []
+    for word in words:
+        tokens = []
+        for ch in word:
+            up = ch.upper()
+            if up in _NATO_LETTERS:
+                tokens.append(_NATO_LETTERS[up])
+            elif include_digits and up in _NATO_DIGITS:
+                tokens.append(_NATO_DIGITS[up])
+            else:
+                tokens.append(ch)
+        if tokens:
+            spelled_words.append(sep.join(tokens))
+    word_joiner = "\n\n" if sep == "\n" else "  /  "
+    return word_joiner.join(spelled_words)
+
+
+class NatoPhoneticPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="NATO Phonetic (.nato)"),
+            Selector(
+                key="separator",
+                text="Letter separator",
+                default=0,
+                items=["Dash ( - )", "Space", "New line"],
+            ),
+            Switch(
+                key="include_digits",
+                text="Spell digits phonetically",
+                subtext="Convert 0–9 to Zero..Niner",
+                default=True,
+            ),
+            Switch(
+                key="show_original",
+                text="Include original text header",
+                default=False,
+            ),
+            Divider(text="Usage: .nato SOS 42"),
+        ]
+
+    def on_send_message_hook(self, account: int, params: Any) -> HookResult:
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        text = params.message.strip()
+        if not (text == ".nato" or text.startswith(".nato ")):
+            return HookResult()
+
+        payload = text[5:].strip()
+        if not payload:
+            BulletinHelper.show_error("Usage: .nato <text>")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        sep_idx = int(self.get_setting("separator", 0) or 0)
+        sep = _SEPARATORS[sep_idx] if 0 <= sep_idx < len(_SEPARATORS) else " - "
+        include_digits = bool(self.get_setting("include_digits", True))
+        show_original = bool(self.get_setting("show_original", False))
+
+        spelled = _spell_nato(payload, sep, include_digits)
+        params.message = f"{payload}:\n{spelled}" if show_original else spelled
+        params.entities = []
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

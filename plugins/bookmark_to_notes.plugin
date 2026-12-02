@@ -1,0 +1,158 @@
+"""Bookmark to Notes — save selected Telegram messages to a Markdown note via xogram_notes."""
+
+from __future__ import annotations
+
+import datetime
+
+import xogram_notes
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Switch
+
+__id__ = "xogram_bookmark_to_notes"
+__name__ = "Bookmark to Notes"
+__description__ = "Append any Telegram message (with timestamp and peer info) to a Markdown note in xogram Notes."
+__author__ = "xogram"
+__version__ = "1.0"
+
+
+def _extract_meta(ctx: dict):
+    msg = ctx.get("message")
+    text = ""
+    peer_id = 0
+    msg_id = 0
+    msg_date = 0
+
+    if msg is not None:
+        text = getattr(msg, "messageText", "") or ""
+        owner = getattr(msg, "messageOwner", None)
+        if owner is not None:
+            if not text:
+                text = getattr(owner, "message", "") or ""
+            msg_date = int(getattr(owner, "date", 0) or 0)
+            msg_id = int(getattr(owner, "id", 0) or 0)
+        if hasattr(msg, "getDialogId"):
+            try:
+                peer_id = int(msg.getDialogId() or 0)
+            except Exception:
+                peer_id = 0
+        if not msg_id and hasattr(msg, "getId"):
+            try:
+                msg_id = int(msg.getId() or 0)
+            except Exception:
+                msg_id = 0
+
+    if not text and isinstance(ctx.get("text"), str):
+        text = ctx["text"]
+
+    return text, peer_id, msg_id, msg_date
+
+
+class BookmarkToNotesPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        self._menu_id = None
+
+    def on_plugin_load(self):
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.MESSAGE_CONTEXT_MENU,
+                text="Bookmark to Notes",
+                on_click=self._on_bookmark,
+                item_id="xogram_bookmark_to_notes_save",
+            )
+        )
+
+    def on_plugin_unload(self):
+        if self._menu_id:
+            self.remove_menu_item(self._menu_id)
+            self._menu_id = None
+
+    def create_settings(self):
+        return [
+            Header(text="Bookmark to Notes"),
+            Input(
+                key="note_path",
+                text="Target note file",
+                default="Bookmarks.md",
+                subtext="Relative path inside your xogram Notes folder (e.g. Bookmarks.md or inbox/Saved.md).",
+            ),
+            Switch(
+                key="as_blockquote",
+                text="Format message as Markdown blockquote",
+                default=True,
+                subtext="Prefix message lines with '> '.",
+            ),
+            Switch(
+                key="open_after_save",
+                text="Open note after bookmarking",
+                default=False,
+            ),
+            Divider(text="Requires a configured xogram Notes folder."),
+        ]
+
+    def _on_bookmark(self, ctx: dict):
+        if not xogram_notes.folder():
+            BulletinHelper.show_error("xogram Notes folder is not configured.")
+            return
+
+        text, peer_id, msg_id, msg_date = _extract_meta(ctx)
+        if not text.strip():
+            BulletinHelper.show_info("Selected message has no text to bookmark.")
+            return
+
+        note_path = (self.get_setting("note_path", "Bookmarks.md") or "Bookmarks.md").strip()
+        if not note_path:
+            note_path = "Bookmarks.md"
+        if not note_path.lower().endswith(".md"):
+            note_path += ".md"
+
+        ts_dt = (
+            datetime.datetime.fromtimestamp(msg_date)
+            if msg_date > 0
+            else datetime.datetime.now()
+        )
+        stamp = ts_dt.strftime("%Y-%m-%d %H:%M")
+
+        meta_parts = [stamp]
+        if peer_id:
+            meta_parts.append(f"peer `{peer_id}`")
+        if msg_id:
+            meta_parts.append(f"msg `#{msg_id}`")
+        header = f"### {' · '.join(meta_parts)}"
+
+        if self.get_setting("as_blockquote", True):
+            body = "\n".join(f"> {line}" if line else ">" for line in text.splitlines())
+        else:
+            body = text
+
+        entry = f"{header}\n\n{body}\n"
+
+        try:
+            cur = xogram_notes.current()
+            cur_path = (cur.get("path") or "").replace("\\", "/")
+            norm_target = note_path.replace("\\", "/").lstrip("/")
+
+            if cur_path and cur_path.lower() == norm_target.lower():
+                existing = cur.get("text") or ""
+                sep = "\n\n---\n\n" if existing.strip() else ""
+                updated = (existing.rstrip() + sep + entry) if existing.strip() else f"# Bookmarks\n\n{entry}"
+                xogram_notes.set_text(updated)
+            else:
+                try:
+                    existing = xogram_notes.read_note(norm_target)
+                except FileNotFoundError:
+                    existing = ""
+                if existing.strip():
+                    updated = existing.rstrip() + "\n\n---\n\n" + entry
+                else:
+                    updated = f"# Bookmarks\n\n{entry}"
+                xogram_notes.write_note(norm_target, updated)
+                if self.get_setting("open_after_save", False):
+                    xogram_notes.open_note(norm_target)
+
+            BulletinHelper.show_success(f"Bookmarked to {norm_target}")
+        except ValueError as exc:
+            BulletinHelper.show_error(f"Invalid note path: {exc}")
+        except OSError as exc:
+            BulletinHelper.show_error(f"Failed to write note: {exc}")

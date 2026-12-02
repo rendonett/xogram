@@ -1,0 +1,146 @@
+"""Message Diff Inspector — compare two Telegram messages word-by-word using difflib."""
+
+from __future__ import annotations
+
+import difflib
+import re
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Switch
+
+__id__ = "xogram_msg_diff"
+__name__ = "Message Diff Inspector"
+__description__ = "Compare any two messages via context menu ('Set as Diff Base' & 'Compare with Diff Base')."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_TOKEN_RE = re.compile(r"\S+")
+
+
+def _extract_text(ctx: dict) -> str:
+    msg = ctx.get("message")
+    if msg is not None:
+        text = getattr(msg, "messageText", None)
+        if isinstance(text, str) and text:
+            return text
+        owner = getattr(msg, "messageOwner", None)
+        if owner is not None:
+            owner_text = getattr(owner, "message", None)
+            if isinstance(owner_text, str) and owner_text:
+                return owner_text
+    raw = ctx.get("text")
+    return raw if isinstance(raw, str) else ""
+
+
+class MessageDiffInspectorPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        self._base_text = None
+        self._menu_ids = []
+
+    def on_plugin_load(self):
+        self._menu_ids = [
+            self.add_menu_item(
+                MenuItemData(
+                    menu_type=MenuItemType.MESSAGE_CONTEXT_MENU,
+                    text="Set as Diff Base",
+                    on_click=self._on_set_base,
+                    item_id="xogram_msg_diff_set_base",
+                )
+            ),
+            self.add_menu_item(
+                MenuItemData(
+                    menu_type=MenuItemType.MESSAGE_CONTEXT_MENU,
+                    text="Compare with Diff Base",
+                    on_click=self._on_compare,
+                    item_id="xogram_msg_diff_compare",
+                )
+            ),
+        ]
+
+    def on_plugin_unload(self):
+        for mid in self._menu_ids:
+            self.remove_menu_item(mid)
+        self._menu_ids = []
+        self._base_text = None
+
+    def create_settings(self):
+        return [
+            Header(text="Message Diff Inspector"),
+            Switch(
+                key="case_insensitive",
+                text="Ignore letter case",
+                default=False,
+                subtext="Treat 'Hello' and 'hello' as identical when comparing words.",
+            ),
+            Switch(
+                key="show_samples",
+                text="Show sample added/removed words",
+                default=True,
+                subtext="Include the first few changed words in the summary toast.",
+            ),
+            Divider(text="Right-click a message -> 'Set as Diff Base', then 'Compare with Diff Base' on another."),
+        ]
+
+    def _on_set_base(self, ctx: dict):
+        text = _extract_text(ctx)
+        if not text:
+            BulletinHelper.show_info("Selected message has no text to store as diff base.")
+            return
+        self._base_text = text
+        words = len(_TOKEN_RE.findall(text))
+        BulletinHelper.show_success(f"Diff base set ({words} words, {len(text)} chars)")
+
+    def _on_compare(self, ctx: dict):
+        if self._base_text is None:
+            BulletinHelper.show_error("No diff base set yet. Use 'Set as Diff Base' first.")
+            return
+
+        target = _extract_text(ctx)
+        if not target:
+            BulletinHelper.show_info("Selected message has no text to compare.")
+            return
+
+        ci = bool(self.get_setting("case_insensitive", False))
+        base_tokens = _TOKEN_RE.findall(self._base_text)
+        target_tokens = _TOKEN_RE.findall(target)
+
+        a = [t.lower() for t in base_tokens] if ci else base_tokens
+        b = [t.lower() for t in target_tokens] if ci else target_tokens
+
+        matcher = difflib.SequenceMatcher(None, a, b)
+        ratio = matcher.ratio() * 100.0
+
+        added = []
+        removed = []
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag == "insert":
+                added.extend(target_tokens[j1:j2])
+            elif tag == "delete":
+                removed.extend(base_tokens[i1:i2])
+            elif tag == "replace":
+                removed.extend(base_tokens[i1:i2])
+                added.extend(target_tokens[j1:j2])
+
+        if not added and not removed:
+            BulletinHelper.show_success(f"Identical text (100% match, {len(target_tokens)} words)")
+            return
+
+        summary = f"Similarity {ratio:.0f}% | +{len(added)} added, -{len(removed)} removed"
+        if self.get_setting("show_samples", True):
+            parts = []
+            if added:
+                sample_add = " ".join(added[:5])
+                if len(added) > 5:
+                    sample_add += "…"
+                parts.append(f"+[{sample_add}]")
+            if removed:
+                sample_rem = " ".join(removed[:5])
+                if len(removed) > 5:
+                    sample_rem += "…"
+                parts.append(f"-[{sample_rem}]")
+            if parts:
+                summary = f"{summary} | {' '.join(parts)}"
+
+        BulletinHelper.show_info(summary)

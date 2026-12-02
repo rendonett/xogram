@@ -1,0 +1,136 @@
+"""Reading Time Tag — prepend estimated reading time to long messages + context estimator."""
+
+from __future__ import annotations
+
+import math
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy, MenuItemData, MenuItemType
+from extera_utils.text_formatting import u16len
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Switch
+
+__id__ = "xogram_reading_time"
+__name__ = "Reading Time Tag"
+__description__ = "Prepend [~N min read] to long outgoing messages and estimate reading time from the message context menu."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_WORD_RE = re.compile(r"\S+")
+
+
+def _extract_text(ctx: dict) -> str:
+    msg = ctx.get("message")
+    if msg is not None:
+        text = getattr(msg, "messageText", None)
+        if isinstance(text, str) and text:
+            return text
+        owner = getattr(msg, "messageOwner", None)
+        if owner is not None:
+            owner_text = getattr(owner, "message", None)
+            if isinstance(owner_text, str) and owner_text:
+                return owner_text
+    raw = ctx.get("text")
+    return raw if isinstance(raw, str) else ""
+
+
+class ReadingTimeTagPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        self._menu_id = None
+
+    def on_plugin_load(self):
+        self.add_on_send_message_hook(priority=-20)
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.MESSAGE_CONTEXT_MENU,
+                text="Estimate reading time",
+                on_click=self._on_estimate,
+                item_id="xogram_reading_time_estimate",
+            )
+        )
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+        if self._menu_id:
+            self.remove_menu_item(self._menu_id)
+            self._menu_id = None
+
+    def create_settings(self):
+        return [
+            Header(text="Reading Time Tag"),
+            Switch(
+                key="auto_tag",
+                text="Auto-prepend reading time tag",
+                default=False,
+                subtext="Prepend '[~N min read]' to outgoing messages exceeding the word threshold.",
+            ),
+            Input(
+                key="min_words",
+                text="Word threshold for auto-tag",
+                default="120",
+                subtext="Only tag outgoing messages with at least this many words.",
+            ),
+            Input(
+                key="wpm",
+                text="Reading speed (words per minute)",
+                default="200",
+                subtext="Average silent reading speed is ~200-230 WPM.",
+            ),
+            Divider(text="Context menu action 'Estimate reading time' is always available."),
+        ]
+
+    def _int_setting(self, key: str, default: int, lo: int, hi: int) -> int:
+        try:
+            val = int(str(self.get_setting(key, str(default)) or default).strip())
+        except ValueError:
+            val = default
+        return max(lo, min(hi, val))
+
+    def _on_estimate(self, ctx: dict):
+        text = _extract_text(ctx)
+        if not text.strip():
+            BulletinHelper.show_info("No text to estimate reading time.")
+            return
+
+        words = len(_WORD_RE.findall(text))
+        chars = len(text)
+        wpm = self._int_setting("wpm", 200, 50, 1000)
+        total_sec = max(1, int(round((words / wpm) * 60)))
+        mins, secs = divmod(total_sec, 60)
+
+        if mins > 0:
+            est = f"~{mins} min {secs} sec" if secs else f"~{mins} min"
+        else:
+            est = f"~{secs} sec"
+
+        BulletinHelper.show_info(f"{est} read ({words} words, {chars} chars @ {wpm} WPM)")
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("auto_tag", False):
+            return HookResult()
+
+        text = getattr(params, "message", None)
+        if not isinstance(text, str) or not text.strip():
+            return HookResult()
+
+        if text.lstrip().startswith("[~"):
+            return HookResult()
+
+        min_words = self._int_setting("min_words", 120, 10, 5000)
+        words = len(_WORD_RE.findall(text))
+        if words < min_words:
+            return HookResult()
+
+        wpm = self._int_setting("wpm", 200, 50, 1000)
+        minutes = max(1, math.ceil(words / wpm))
+        prefix = f"[~{minutes} min read]\n\n"
+        delta = u16len(prefix)
+
+        entities = getattr(params, "entities", None)
+        if entities:
+            for ent in entities:
+                ent.offset = getattr(ent, "offset", 0) + delta
+
+        params.message = prefix + text
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

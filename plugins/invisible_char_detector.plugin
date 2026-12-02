@@ -1,0 +1,161 @@
+"""Invisible Char Detector — inspect messages for zero-width, BiDi, and homoglyph tricks."""
+
+from __future__ import annotations
+
+import re
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Switch
+
+__id__ = "xogram_invisible_detector"
+__name__ = "Invisible Char Detector"
+__description__ = "Context menu tool to detect zero-width chars, BiDi overrides, and mixed Cyrillic/Latin homoglyphs."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_ZERO_WIDTH_NAMES = {
+    "\u200b": "ZWSP (U+200B)",
+    "\u200c": "ZWNJ (U+200C)",
+    "\u200d": "ZWJ (U+200D)",
+    "\u2060": "WJ (U+2060)",
+    "\ufeff": "BOM (U+FEFF)",
+    "\u00ad": "SHY (U+00AD)",
+}
+
+_BIDI_NAMES = {
+    "\u200e": "LRM (U+200E)",
+    "\u200f": "RLM (U+200F)",
+    "\u202a": "LRE (U+202A)",
+    "\u202b": "RLE (U+202B)",
+    "\u202c": "PDF (U+202C)",
+    "\u202d": "LRO (U+202D)",
+    "\u202e": "RLO (U+202E)",
+    "\u2066": "LRI (U+2066)",
+    "\u2067": "RLI (U+2067)",
+    "\u2068": "FSI (U+2068)",
+    "\u2069": "PDI (U+2069)",
+    "\u061c": "ALM (U+061C)",
+}
+
+_WORD_RE = re.compile(r"[^\s\W_]+", re.UNICODE)
+_CYRILLIC_LOOKALIKES = frozenset("аеорсухАВЕКМНОРСТХіІїЇєЄ")
+
+
+def _extract_text(ctx: dict) -> str:
+    msg = ctx.get("message")
+    if msg is not None:
+        text = getattr(msg, "messageText", None)
+        if isinstance(text, str) and text:
+            return text
+        owner = getattr(msg, "messageOwner", None)
+        if owner is not None:
+            owner_text = getattr(owner, "message", None)
+            if isinstance(owner_text, str) and owner_text:
+                return owner_text
+    raw = ctx.get("text")
+    return raw if isinstance(raw, str) else ""
+
+
+def _is_latin(ch: str) -> bool:
+    cp = ord(ch)
+    return (0x0041 <= cp <= 0x005A) or (0x0061 <= cp <= 0x007A)
+
+
+def _is_cyrillic(ch: str) -> bool:
+    cp = ord(ch)
+    return (0x0400 <= cp <= 0x04FF) or (0x0500 <= cp <= 0x052F)
+
+
+class InvisibleCharDetectorPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        self._menu_id = None
+
+    def on_plugin_load(self):
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.MESSAGE_CONTEXT_MENU,
+                text="Inspect invisible chars",
+                on_click=self._on_inspect,
+                item_id="xogram_invisible_detector_inspect",
+            )
+        )
+
+    def on_plugin_unload(self):
+        if self._menu_id:
+            self.remove_menu_item(self._menu_id)
+            self._menu_id = None
+
+    def create_settings(self):
+        return [
+            Header(text="Invisible Char Detector"),
+            Switch(
+                key="check_zero_width",
+                text="Detect zero-width characters",
+                default=True,
+                subtext="Flags ZWSP, ZWNJ, ZWJ, Word Joiner, BOM, and Soft Hyphen.",
+            ),
+            Switch(
+                key="check_bidi",
+                text="Detect BiDi overrides",
+                default=True,
+                subtext="Flags Right-to-Left Override (RLO) and directional isolates.",
+            ),
+            Switch(
+                key="check_homoglyphs",
+                text="Detect mixed Cyrillic/Latin homoglyphs",
+                default=True,
+                subtext="Flags single words mixing Latin and Cyrillic letters.",
+            ),
+            Divider(text="Use from any message's context menu: Inspect invisible chars."),
+        ]
+
+    def _on_inspect(self, ctx: dict):
+        text = _extract_text(ctx)
+        if not text:
+            BulletinHelper.show_info("No text in this message to inspect.")
+            return
+
+        findings = []
+
+        if self.get_setting("check_zero_width", True):
+            zw_counts = {}
+            for ch in text:
+                name = _ZERO_WIDTH_NAMES.get(ch)
+                if name:
+                    zw_counts[name] = zw_counts.get(name, 0) + 1
+            if zw_counts:
+                summary = ", ".join(f"{k}x{v}" for k, v in list(zw_counts.items())[:4])
+                findings.append(f"Zero-width ({sum(zw_counts.values())}): {summary}")
+
+        if self.get_setting("check_bidi", True):
+            bidi_counts = {}
+            for ch in text:
+                name = _BIDI_NAMES.get(ch)
+                if name:
+                    bidi_counts[name] = bidi_counts.get(name, 0) + 1
+            if bidi_counts:
+                summary = ", ".join(f"{k}x{v}" for k, v in list(bidi_counts.items())[:4])
+                findings.append(f"BiDi ({sum(bidi_counts.values())}): {summary}")
+
+        if self.get_setting("check_homoglyphs", True):
+            mixed_words = []
+            for m in _WORD_RE.finditer(text):
+                word = m.group(0)
+                has_lat = any(_is_latin(c) for c in word)
+                has_cyr = any(_is_cyrillic(c) for c in word)
+                if has_lat and has_cyr:
+                    lookalike = any(c in _CYRILLIC_LOOKALIKES for c in word)
+                    tag = f"{word}!" if lookalike else word
+                    if tag not in mixed_words:
+                        mixed_words.append(tag)
+            if mixed_words:
+                sample = ", ".join(mixed_words[:4])
+                more = f" (+{len(mixed_words) - 4})" if len(mixed_words) > 4 else ""
+                findings.append(f"Mixed script ({len(mixed_words)}): {sample}{more}")
+
+        if not findings:
+            BulletinHelper.show_success("Clean: no invisible chars, BiDi overrides, or mixed homoglyphs.")
+        else:
+            BulletinHelper.show_error(" | ".join(findings))

@@ -1,0 +1,118 @@
+"""Countdown Builder — turn '.cd YYYY-MM-DD [HH:MM] [label]' into an exact countdown."""
+
+from __future__ import annotations
+
+import datetime
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Switch
+
+__id__ = "xogram_countdown"
+__name__ = "Countdown Builder"
+__description__ = "Replace '.cd YYYY-MM-DD [HH:MM] [label]' with a formatted countdown like '⏳ Launch: 12d 4h 30m'."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_CD_RE = re.compile(
+    r"^\.cd\s+(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?(?:\s+(.+))?$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _format_delta(total_seconds: int) -> str:
+    days, rem = divmod(total_seconds, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes, seconds = divmod(rem, 60)
+    parts = []
+    if days:
+        parts.append(f"{days}d")
+    if hours or days:
+        parts.append(f"{hours}h")
+    if minutes or hours or days:
+        parts.append(f"{minutes}m")
+    if not parts:
+        parts.append(f"{seconds}s")
+    return " ".join(parts)
+
+
+class CountdownBuilderPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Countdown Builder"),
+            Switch(
+                key="enabled",
+                text="Enable countdown command",
+                default=True,
+                subtext="Format '.cd YYYY-MM-DD [HH:MM] [label]' before sending.",
+            ),
+            Input(
+                key="default_label",
+                text="Default label",
+                default="Countdown",
+                subtext="Used when no label is given after the date.",
+            ),
+            Switch(
+                key="include_target_date",
+                text="Include target date in output",
+                default=False,
+                subtext="Appends '(YYYY-MM-DD HH:MM)' after the remaining time.",
+            ),
+            Divider(text="Examples: .cd 2027-01-01 New Year | .cd 2026-12-31 23:59 Deadline"),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+
+        text = getattr(params, "message", None)
+        if not isinstance(text, str) or not text.lower().startswith(".cd"):
+            return HookResult()
+
+        if len(text) > 3 and not text[3].isspace():
+            return HookResult()
+
+        m = _CD_RE.match(text.strip())
+        if not m:
+            BulletinHelper.show_error("Usage: .cd YYYY-MM-DD [HH:MM] [label]")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        date_str, time_str, label = m.group(1), m.group(2), (m.group(3) or "").strip()
+        try:
+            year, month, day = (int(x) for x in date_str.split("-"))
+            if time_str:
+                hour, minute = (int(x) for x in time_str.split(":"))
+            else:
+                hour, minute = 0, 0
+            target = datetime.datetime(year, month, day, hour, minute, 0)
+        except ValueError:
+            BulletinHelper.show_error("Invalid date or time. Use YYYY-MM-DD [HH:MM].")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        if not label:
+            label = (self.get_setting("default_label", "Countdown") or "Countdown").strip() or "Countdown"
+
+        now = datetime.datetime.now()
+        diff_seconds = int((target - now).total_seconds())
+
+        if diff_seconds > 0:
+            body = f"⏳ {label}: {_format_delta(diff_seconds)}"
+        elif diff_seconds == 0:
+            body = f"✅ {label}: now!"
+        else:
+            body = f"⌛ {label}: {_format_delta(-diff_seconds)} ago"
+
+        if self.get_setting("include_target_date", False):
+            stamp = target.strftime("%Y-%m-%d %H:%M" if time_str else "%Y-%m-%d")
+            body = f"{body} ({stamp})"
+
+        params.message = body
+        params.entities = []
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

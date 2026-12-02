@@ -1,0 +1,124 @@
+"""Insert expressive Unicode kaomoji via .kao <name>."""
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Switch
+
+__id__ = "xogram_kaomoji"
+__name__ = "Kaomoji Picker"
+__description__ = "Insert Unicode kaomoji with .kao <name> (shrug, lenny, tableflip, cat, hug, dance, list, and more)."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_KAOMOJI = {
+    "shrug": r"¯\_(ツ)_/¯",
+    "lenny": "( ͡° ͜ʖ ͡°)",
+    "tableflip": "(╯°□°)╯︵ ┻━┻",
+    "unflip": "┬─┬ノ( º _ ºノ)",
+    "bear": "ʕ•ᴥ•ʔ",
+    "cat": "(=^･ω･^=)",
+    "hug": "(づ｡◕‿‿◕｡)づ",
+    "love": "(♥‿♥)",
+    "sad": "(╥﹏╥)",
+    "angry": "(╬ಠ益ಠ)",
+    "sparkle": "(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧",
+    "cool": "(⌐■_■)",
+    "magic": "(∩^o^)⊃━☆ﾟ.*･｡ﾟ",
+    "dance": "♪┏(・o･)┛♪┗( ･o･)┓♪",
+}
+
+
+class KaomojiPickerPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Kaomoji Picker"),
+            Input(
+                key="prefix",
+                text="Command prefix",
+                default=".",
+                subtext="Prefix for the kao command (default: .)",
+            ),
+            Input(
+                key="custom_kaomoji",
+                text="Custom kaomoji (name=face)",
+                default="",
+                subtext="Optional custom entry, e.g. wave=(・ω・)ノ",
+            ),
+            Switch(
+                key="send_list_to_chat",
+                text="Send '.kao list' into chat",
+                default=False,
+                subtext="When off, '.kao list' displays a toast without sending a message",
+            ),
+            Switch(
+                key="keep_trailing_text",
+                text="Keep text after kaomoji name",
+                default=True,
+                subtext="Allows '.kao shrug oh well' -> '¯\\_(ツ)_/¯ oh well'",
+            ),
+            Divider(text="Built-in: " + ", ".join(sorted(_KAOMOJI.keys()))),
+        ]
+
+    def _prefix(self) -> str:
+        raw = str(self.get_setting("prefix", ".") or ".").strip()
+        return raw or "."
+
+    def _catalog(self) -> dict:
+        items = dict(_KAOMOJI)
+        custom = str(self.get_setting("custom_kaomoji", "") or "").strip()
+        if "=" in custom:
+            k, v = custom.split("=", 1)
+            k = k.strip().lower()
+            v = v.strip()
+            if k and v and k != "list":
+                items[k] = v
+        return items
+
+    def on_send_message_hook(self, account, params):
+        text = getattr(params, "message", None)
+        if not isinstance(text, str):
+            return HookResult()
+
+        stripped = text.strip()
+        cmd = self._prefix() + "kao"
+        if not stripped.lower().startswith(cmd.lower()):
+            return HookResult()
+
+        rest = stripped[len(cmd):]
+        if rest and not rest[0].isspace():
+            return HookResult()
+
+        args = rest.strip()
+        catalog = self._catalog()
+        if not args:
+            BulletinHelper.show_info("Kaomoji: " + ", ".join(sorted(catalog.keys())))
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        tokens = args.split(None, 1)
+        name = tokens[0].lower()
+        tail = tokens[1] if len(tokens) > 1 else ""
+
+        if name == "list":
+            if bool(self.get_setting("send_list_to_chat", False)):
+                lines = [f"{k}: {v}" for k, v in sorted(catalog.items())]
+                params.message = "\n".join(lines)
+                return HookResult(strategy=HookStrategy.MODIFY, params=params)
+            BulletinHelper.show_info("Kaomoji: " + ", ".join(sorted(catalog.keys())))
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        face = catalog.get(name)
+        if face is None:
+            BulletinHelper.show_error(
+                f"Unknown kaomoji '{name}'. Try {self._prefix()}kao list"
+            )
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        if tail and bool(self.get_setting("keep_trailing_text", True)):
+            params.message = f"{face} {tail}"
+        else:
+            params.message = face
+
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

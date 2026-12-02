@@ -1,0 +1,164 @@
+"""Convert inline ~~strikethrough~~ and ||spoiler|| into native Telegram entities."""
+
+from __future__ import annotations
+
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import RawEntity, TLEntityType, u16len
+from ui.settings import Header, Switch
+
+__id__ = "xogram_strikethrough_quick"
+__name__ = "Quick Strike & Spoiler"
+__description__ = "Converts inline ~~strike~~ and ||spoiler|| markers into Telegram formatting entities."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_CODE_RE = re.compile(r"```[\s\S]*?```|`[^`\n]+`")
+
+
+def _build_pattern(enable_strike: bool, enable_spoiler: bool):
+    alts = []
+    if enable_strike:
+        alts.append(r"~~(?P<strike>(?:(?!~~)[\s\S])+?)~~")
+    if enable_spoiler:
+        alts.append(r"\|\|(?P<spoiler>(?:(?!\|\|)[\s\S])+?)\|\|")
+    if not alts:
+        return None
+    return re.compile("|".join(alts))
+
+
+def _code_ranges(text: str) -> list[tuple[int, int]]:
+    return [(m.start(), m.end()) for m in _CODE_RE.finditer(text)]
+
+
+def _overlaps(start: int, end: int, ranges: list[tuple[int, int]]) -> bool:
+    for rs, re_ in ranges:
+        if start < re_ and end > rs:
+            return True
+    return False
+
+
+class StrikethroughQuickPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Quick Strike & Spoiler"),
+            Switch(
+                key="enabled",
+                text="Enable inline formatting",
+                default=True,
+                subtext="Converts ~~text~~ and ||text|| when sending messages",
+            ),
+            Switch(
+                key="enable_strike",
+                text="Convert ~~strikethrough~~",
+                default=True,
+            ),
+            Switch(
+                key="enable_spoiler",
+                text="Convert ||spoiler||",
+                default=True,
+            ),
+            Switch(
+                key="skip_code",
+                text="Ignore markers inside code blocks",
+                default=True,
+                subtext="Skips `inline` and ```fenced``` code sections",
+            ),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        enable_strike = bool(self.get_setting("enable_strike", True))
+        enable_spoiler = bool(self.get_setting("enable_spoiler", True))
+        pattern = _build_pattern(enable_strike, enable_spoiler)
+        if pattern is None:
+            return HookResult()
+
+        msg = params.message
+        skip_ranges = _code_ranges(msg) if self.get_setting("skip_code", True) else []
+
+        matches = [
+            m for m in pattern.finditer(msg)
+            if not _overlaps(m.start(), m.end(), skip_ranges)
+        ]
+        if not matches:
+            return HookResult()
+
+        # Build plain text and UTF-16 offset map for any pre-existing entities.
+        out_parts: list[str] = []
+        new_entities: list[RawEntity] = []
+        # Map old UTF-16 positions -> new UTF-16 positions via removed marker spans.
+        removed_u16_spans: list[tuple[int, int]] = []
+        cursor = 0
+        old_u16 = 0
+        new_u16 = 0
+
+        for m in matches:
+            prefix = msg[cursor:m.start()]
+            if prefix:
+                out_parts.append(prefix)
+                plen = u16len(prefix)
+                old_u16 += plen
+                new_u16 += plen
+
+            group_dict = m.groupdict()
+            if group_dict.get("strike") is not None:
+                inner = group_dict["strike"]
+                ent_type = TLEntityType.STRIKETHROUGH
+            else:
+                inner = group_dict["spoiler"]
+                ent_type = TLEntityType.SPOILER
+
+            # Opening 2-char marker removed (2 UTF-16 code units).
+            removed_u16_spans.append((old_u16, old_u16 + 2))
+            old_u16 += 2
+
+            inner_u16 = u16len(inner)
+            out_parts.append(inner)
+            new_entities.append(RawEntity(ent_type, new_u16, inner_u16))
+            old_u16 += inner_u16
+            new_u16 += inner_u16
+
+            # Closing 2-char marker removed.
+            removed_u16_spans.append((old_u16, old_u16 + 2))
+            old_u16 += 2
+
+            cursor = m.end()
+
+        tail = msg[cursor:]
+        if tail:
+            out_parts.append(tail)
+
+        def _remap_u16(pos: int) -> int:
+            shift = 0
+            for rs, re_ in removed_u16_spans:
+                if pos >= re_:
+                    shift += re_ - rs
+                elif pos > rs:
+                    shift += pos - rs
+            return max(0, pos - shift)
+
+        existing = list(getattr(params, "entities", None) or [])
+        for ent in existing:
+            old_start = int(getattr(ent, "offset", 0))
+            old_end = old_start + int(getattr(ent, "length", 0))
+            ns = _remap_u16(old_start)
+            ne = _remap_u16(old_end)
+            ent.offset = ns
+            ent.length = max(0, ne - ns)
+
+        kept_existing = [e for e in existing if getattr(e, "length", 0) > 0]
+        for raw in new_entities:
+            kept_existing.append(raw.to_tlrpc_object())
+
+        params.message = "".join(out_parts)
+        params.entities = kept_existing
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

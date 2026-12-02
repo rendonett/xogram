@@ -1,0 +1,95 @@
+"""Inspect character count, UTF-16 length, words, lines, and reading time via context menu."""
+
+from __future__ import annotations
+
+import math
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from extera_utils.text_formatting import u16len
+from ui.bulletin import BulletinHelper
+from ui.settings import Header, Selector, Switch
+
+__id__ = "xogram_word_stats"
+__name__ = "Word & Stats Inspector"
+__description__ = "Adds a message context menu item showing chars, UTF-16 units, words, lines, and reading time."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_WPM_VALUES = [180, 220, 280]
+
+
+def _extract_message_text(msg) -> str:
+    if msg is None:
+        return ""
+    text = getattr(msg, "messageText", None)
+    if text:
+        return str(text)
+    owner = getattr(msg, "messageOwner", None)
+    return str(getattr(owner, "message", "") or "")
+
+
+def _format_reading_time(words: int, wpm: int) -> str:
+    if words <= 0:
+        return "0s"
+    seconds = max(1, int(math.ceil((words / float(wpm)) * 60.0)))
+    if seconds < 60:
+        return f"~{seconds}s"
+    minutes, rem = divmod(seconds, 60)
+    if rem == 0:
+        return f"~{minutes}m"
+    return f"~{minutes}m {rem}s"
+
+
+class WordStatsInspectorPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.MESSAGE_CONTEXT_MENU,
+                text="Word & Char Stats",
+                item_id="xogram_word_stats_inspect",
+                on_click=self._on_menu_click,
+            )
+        )
+
+    def create_settings(self):
+        return [
+            Header(text="Word & Stats Inspector"),
+            Selector(
+                key="reading_speed",
+                text="Reading speed (WPM)",
+                default=1,
+                items=["180 WPM (Slow)", "220 WPM (Average)", "280 WPM (Fast)"],
+            ),
+            Switch(
+                key="show_no_spaces",
+                text="Include character count without spaces",
+                default=True,
+            ),
+        ]
+
+    def _on_menu_click(self, ctx):
+        text = _extract_message_text(ctx.get("message"))
+        if not text:
+            BulletinHelper.show_info("This message has no text")
+            return
+
+        chars = len(text)
+        no_spaces = sum(1 for ch in text if not ch.isspace())
+        utf16_units = u16len(text)
+        words = len(text.split())
+        lines = len(text.splitlines()) or 1
+
+        wpm_idx = int(self.get_setting("reading_speed", 1) or 0) % len(_WPM_VALUES)
+        wpm = _WPM_VALUES[wpm_idx]
+        read_time = _format_reading_time(words, wpm)
+
+        if self.get_setting("show_no_spaces", True):
+            char_part = f"Chars: {chars} ({no_spaces} no-space)"
+        else:
+            char_part = f"Chars: {chars}"
+
+        summary = (
+            f"{char_part} | UTF-16: {utf16_units} | "
+            f"Words: {words} | Lines: {lines} | Read: {read_time}"
+        )
+        BulletinHelper.show_info(summary)

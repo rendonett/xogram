@@ -1,0 +1,108 @@
+"""Format delimited items into bulleted (.list) or numbered (.num) lists."""
+
+from __future__ import annotations
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Header, Input, Selector, Switch
+
+__id__ = "xogram_bullet_formatter"
+__name__ = "Bullet Formatter"
+__description__ = "Formats .list a; b; c into bullet lists and .num a; b; c into numbered lists."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_BULLETS = ["•", "–", "▸", "★", "☐"]
+
+
+def _split_items(body: str, delimiter: str) -> list[str]:
+    if delimiter and delimiter in body:
+        raw = body.split(delimiter)
+    else:
+        raw = body.splitlines()
+    return [item.strip() for item in raw if item.strip()]
+
+
+def _format_number(idx: int, style: int) -> str:
+    if style == 1:
+        return f"{idx})"
+    if style == 2:
+        return f"[{idx}]"
+    return f"{idx}."
+
+
+class BulletFormatterPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Bullet Formatter"),
+            Switch(
+                key="enabled",
+                text="Enable list commands",
+                default=True,
+                subtext="Usage: .list milk; bread; eggs  |  .num first; second; third",
+            ),
+            Selector(
+                key="bullet_style",
+                text="Bullet symbol",
+                default=0,
+                items=["• Dot", "– Dash", "▸ Triangle", "★ Star", "☐ Checkbox"],
+            ),
+            Selector(
+                key="number_style",
+                text="Numbering format",
+                default=0,
+                items=["1. Item", "1) Item", "[1] Item"],
+            ),
+            Input(
+                key="delimiter",
+                text="Item separator",
+                default=";",
+                subtext="Falls back to newlines if separator is absent",
+            ),
+            Switch(
+                key="capitalize_items",
+                text="Capitalize first letter of each item",
+                default=False,
+            ),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        msg = params.message
+        mode = None
+        body = ""
+        for cmd_name, cmd_mode in ((".list", "bullet"), (".num", "num")):
+            if msg.startswith(cmd_name + " ") or msg.startswith(cmd_name + "\n"):
+                mode = cmd_mode
+                body = msg[len(cmd_name) + 1:].strip()
+                break
+
+        if mode is None or not body:
+            return HookResult()
+
+        delimiter = self.get_setting("delimiter", ";")
+        if delimiter is None:
+            delimiter = ";"
+        items = _split_items(body, delimiter)
+        if not items:
+            return HookResult()
+
+        if self.get_setting("capitalize_items", False):
+            items = [it[0].upper() + it[1:] if it else it for it in items]
+
+        if mode == "bullet":
+            bullet_idx = int(self.get_setting("bullet_style", 0) or 0) % len(_BULLETS)
+            bullet = _BULLETS[bullet_idx]
+            lines = [f"{bullet} {item}" for item in items]
+        else:
+            num_style = int(self.get_setting("number_style", 0) or 0)
+            lines = [f"{_format_number(i, num_style)} {item}" for i, item in enumerate(items, 1)]
+
+        params.message = "\n".join(lines)
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

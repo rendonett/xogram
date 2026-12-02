@@ -1,0 +1,144 @@
+"""Format pipe-separated or CSV lines into aligned Unicode box-drawing tables."""
+
+from __future__ import annotations
+
+import csv
+import io
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import RawEntity, TLEntityType, u16len
+from ui.settings import Header, Input, Selector, Switch
+
+__id__ = "xogram_ascii_table"
+__name__ = "ASCII Table"
+__description__ = "Formats pipe-separated or CSV lines with .table into aligned Unicode tables in monospace."
+__author__ = "xogram"
+__version__ = "1.0"
+
+# (tl, t, tr, v, h, l, cross, r, bl, b, br)
+_BORDERS = [
+    ("┌", "┬", "┐", "│", "─", "├", "┼", "┤", "└", "┴", "┘"),  # Single
+    ("╭", "┬", "╮", "│", "─", "├", "┼", "┤", "╰", "┴", "╯"),  # Rounded
+    ("╔", "╦", "╗", "║", "═", "╠", "╬", "╣", "╚", "╩", "╝"),  # Double
+    ("+", "+", "+", "|", "-", "+", "+", "+", "+", "+", "+"),  # ASCII
+]
+
+
+def _parse_rows(text: str) -> list[list[str]]:
+    raw_lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not raw_lines:
+        return []
+
+    use_pipes = any("|" in line for line in raw_lines)
+    rows: list[list[str]] = []
+    if use_pipes:
+        for line in raw_lines:
+            cleaned = line.strip()
+            if cleaned.startswith("|"):
+                cleaned = cleaned[1:]
+            if cleaned.endswith("|"):
+                cleaned = cleaned[:-1]
+            cells = [cell.strip() for cell in cleaned.split("|")]
+            # Skip markdown separator rows like --- | ---
+            if cells and all(set(c) <= {"-", ":", " "} and "-" in c for c in cells):
+                continue
+            rows.append(cells)
+    else:
+        reader = csv.reader(io.StringIO("\n".join(raw_lines)))
+        for row in reader:
+            rows.append([cell.strip() for cell in row])
+
+    if not rows:
+        return []
+    max_cols = max(len(r) for r in rows)
+    return [r + [""] * (max_cols - len(r)) for r in rows]
+
+
+def _align_cell(text: str, width: int, align: int) -> str:
+    if align == 1:
+        return text.center(width)
+    if align == 2:
+        return text.rjust(width)
+    return text.ljust(width)
+
+
+def _render_table(rows: list[list[str]], style_idx: int, align: int, has_header: bool) -> str:
+    tl, t, tr, v, h, l_mid, cross, r_mid, bl, b, br = _BORDERS[style_idx % len(_BORDERS)]
+    num_cols = len(rows[0])
+    widths = [max(len(row[c]) for row in rows) for c in range(num_cols)]
+
+    def _rule(left: str, mid: str, right: str) -> str:
+        return left + mid.join(h * (w + 2) for w in widths) + right
+
+    def _row_str(row: list[str]) -> str:
+        return v + v.join(f" {_align_cell(row[c], widths[c], align)} " for c in range(num_cols)) + v
+
+    lines = [_rule(tl, t, tr)]
+    for idx, row in enumerate(rows):
+        lines.append(_row_str(row))
+        if idx == 0 and has_header and len(rows) > 1:
+            lines.append(_rule(l_mid, cross, r_mid))
+    lines.append(_rule(bl, b, br))
+    return "\n".join(lines)
+
+
+class AsciiTablePlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="ASCII Table"),
+            Input(
+                key="command",
+                text="Command prefix",
+                default=".table",
+                subtext="Usage: .table followed by pipe-separated or CSV lines",
+            ),
+            Selector(
+                key="border_style",
+                text="Border style",
+                default=0,
+                items=["Single (┌─┐)", "Rounded (╭─╮)", "Double (╔═╗)", "ASCII (+-+)"],
+            ),
+            Selector(
+                key="alignment",
+                text="Cell alignment",
+                default=0,
+                items=["Left", "Center", "Right"],
+            ),
+            Switch(
+                key="has_header",
+                text="Separate first row as header",
+                default=True,
+                subtext="Draws a horizontal divider below the first row",
+            ),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        msg = params.message
+        cmd = (self.get_setting("command", ".table") or ".table").strip()
+        if not cmd or not (msg.startswith(cmd + " ") or msg.startswith(cmd + "\n")):
+            return HookResult()
+
+        body = msg[len(cmd) + 1:].strip()
+        if not body:
+            return HookResult()
+
+        rows = _parse_rows(body)
+        if not rows:
+            return HookResult()
+
+        style_idx = int(self.get_setting("border_style", 0) or 0)
+        align = int(self.get_setting("alignment", 0) or 0)
+        has_header = bool(self.get_setting("has_header", True))
+
+        rendered = _render_table(rows, style_idx, align, has_header)
+        params.message = rendered
+        params.entities = [
+            RawEntity(TLEntityType.PRE, 0, u16len(rendered), language="").to_tlrpc_object()
+        ]
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

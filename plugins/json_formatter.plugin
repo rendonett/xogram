@@ -1,0 +1,102 @@
+"""JSON validator, pretty-printer, and minifier plugin (.json / .jsonmin)."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import RawEntity, TLEntityType, u16len
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Selector, Switch
+
+__id__ = "xogram_json_fmt"
+__name__ = "JSON Formatter"
+__description__ = "Validates, pretty-prints (.json), and minifies (.jsonmin) JSON in code blocks"
+__author__ = "xogram"
+__version__ = "1.0"
+
+_INDENT_OPTIONS = ["2 spaces", "4 spaces", "Tab"]
+_INDENT_VALUES = [2, 4, "\t"]
+
+
+class JsonFormatterPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="JSON Formatter (.json / .jsonmin)"),
+            Selector(
+                key="indent",
+                text="Indentation for .json",
+                default=0,
+                items=_INDENT_OPTIONS,
+            ),
+            Switch(
+                key="sort_keys",
+                text="Sort object keys alphabetically",
+                default=False,
+            ),
+            Switch(
+                key="ensure_ascii",
+                text="Escape non-ASCII characters",
+                subtext="Output \\uXXXX escapes instead of UTF-8 characters",
+                default=False,
+            ),
+            Divider(text='Usage: .json {"a":1,"b":[2,3]} | .jsonmin { "a": 1 }'),
+        ]
+
+    def on_send_message_hook(self, account: int, params: Any) -> HookResult:
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        text = params.message.strip()
+        minify = False
+        raw = ""
+        if text == ".json" or text.startswith(".json ") or text.startswith(".json\n"):
+            raw = text[5:].strip()
+        elif text == ".jsonmin" or text.startswith(".jsonmin ") or text.startswith(".jsonmin\n"):
+            minify = True
+            raw = text[8:].strip()
+        else:
+            return HookResult()
+
+        if not raw:
+            BulletinHelper.show_error("Usage: .json <raw JSON> or .jsonmin <raw JSON>")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            BulletinHelper.show_error(f"Invalid JSON (line {exc.lineno}, col {exc.colno}): {exc.msg}")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        sort_keys = bool(self.get_setting("sort_keys", False))
+        ensure_ascii = bool(self.get_setting("ensure_ascii", False))
+
+        if minify:
+            formatted = json.dumps(
+                parsed,
+                separators=(",", ":"),
+                sort_keys=sort_keys,
+                ensure_ascii=ensure_ascii,
+            )
+        else:
+            idx = int(self.get_setting("indent", 0) or 0)
+            indent = _INDENT_VALUES[idx] if 0 <= idx < len(_INDENT_VALUES) else 2
+            formatted = json.dumps(
+                parsed,
+                indent=indent,
+                sort_keys=sort_keys,
+                ensure_ascii=ensure_ascii,
+            )
+
+        params.message = formatted
+        params.entities = [
+            RawEntity(TLEntityType.PRE, 0, u16len(formatted), language="json").to_tlrpc_object()
+        ]
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

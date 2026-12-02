@@ -1,0 +1,128 @@
+"""Insert a structured Meeting Notes Markdown template at cursor."""
+
+from datetime import datetime
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Selector, Switch
+import xogram_notes
+
+__id__ = "xogram_notes_meeting"
+__name__ = "Notes: Meeting Template"
+__description__ = "Insert a clean Meeting Notes Markdown template at cursor (Date, Attendees, Agenda, Decisions, Action Items)."
+__author__ = "xogram"
+__version__ = "1.0"
+
+
+class NotesMeetingTemplatePlugin(BasePlugin):
+    def on_plugin_load(self):
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.NOTES_MENU,
+                text="Insert Meeting Notes Template",
+                on_click=self.run,
+            )
+        )
+
+    def on_plugin_unload(self):
+        if getattr(self, "_menu_id", None):
+            self.remove_menu_item(self._menu_id)
+
+    def create_settings(self):
+        return [
+            Header(text="Meeting Notes Template"),
+            Input(
+                key="default_attendees",
+                text="Default attendees",
+                default="",
+                subtext="Comma-separated names pre-filled into Attendees (optional)",
+            ),
+            Switch(
+                key="include_time",
+                text="Include current time in Date field",
+                default=True,
+                subtext="Use YYYY-MM-DD HH:MM instead of YYYY-MM-DD",
+            ),
+            Selector(
+                key="action_format",
+                text="Action Items format",
+                default=0,
+                items=["Task Checklist", "Markdown Table"],
+            ),
+            Switch(
+                key="include_followup",
+                text="Include Next Meeting / Follow-up section",
+                default=True,
+            ),
+            Divider(text="Inserts at the current cursor position in the open note."),
+        ]
+
+    def _build_template(self) -> str:
+        now = datetime.now()
+        date_str = (
+            now.strftime("%Y-%m-%d %H:%M")
+            if bool(self.get_setting("include_time", True))
+            else now.strftime("%Y-%m-%d")
+        )
+
+        raw_attendees = str(self.get_setting("default_attendees", "") or "").strip()
+        attendee_lines = [
+            f"- {name.strip()}"
+            for name in raw_attendees.split(",")
+            if name.strip()
+        ]
+        if not attendee_lines:
+            attendee_lines = ["- "]
+
+        action_format = int(self.get_setting("action_format", 0) or 0)
+        if action_format == 1:
+            action_lines = [
+                "| Task | Owner | Due | Status |",
+                "| :--- | :--- | :--- | :---: |",
+                "|  |  |  | [ ] |",
+            ]
+        else:
+            action_lines = [
+                "- [ ] Task description (@owner, due YYYY-MM-DD)",
+                "- [ ] ",
+            ]
+
+        lines = [
+            f"## Meeting Notes — {now.strftime('%Y-%m-%d')}",
+            "",
+            f"- **Date:** {date_str}",
+            "- **Topic:** ",
+            "",
+            "### Attendees",
+            *attendee_lines,
+            "",
+            "### Agenda",
+            "1. ",
+            "2. ",
+            "",
+            "### Discussion Notes",
+            "- ",
+            "",
+            "### Key Decisions",
+            "- ",
+            "",
+            "### Action Items",
+            *action_lines,
+            "",
+        ]
+
+        if bool(self.get_setting("include_followup", True)):
+            lines.extend([
+                "### Follow-up",
+                "- **Next meeting:** ",
+                "",
+            ])
+
+        return "\n".join(lines)
+
+    def run(self, ctx: dict):
+        template = self._build_template()
+        if xogram_notes.insert(template):
+            BulletinHelper.show_success("Inserted Meeting Notes template")
+        else:
+            BulletinHelper.show_error("Open a note first to insert the template")

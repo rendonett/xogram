@@ -1,0 +1,146 @@
+"""Outgoing Markdown Links — convert [label](https://url) into native Telegram TEXT_LINK entities."""
+
+from __future__ import annotations
+
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import RawEntity, TLEntityType, u16len
+from ui.settings import Divider, Header, Switch
+
+__id__ = "xogram_md_links"
+__name__ = "Markdown Links"
+__description__ = "Convert Markdown [label](https://url) links in outgoing messages into native Telegram text links."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_MD_LINK_RE = re.compile(
+    r"(?<!\\)\[([^\[\]\n]+?)\]\(((?:https?|tg|mailto):[^\s<>()]+(?:\([^\s<>()]*\)[^\s<>()]*)*)\)",
+    re.IGNORECASE,
+)
+
+
+def _remap_existing_entities(entities, old_to_new):
+    if not entities:
+        return []
+    max_old = len(old_to_new) - 1
+    remapped = []
+    for ent in entities:
+        start = max(0, min(getattr(ent, "offset", 0), max_old))
+        end = max(start, min(start + getattr(ent, "length", 0), max_old))
+        ns = old_to_new[start]
+        ne = old_to_new[end]
+        if ne > ns:
+            ent.offset = ns
+            ent.length = ne - ns
+            remapped.append(ent)
+    return remapped
+
+
+class OutgoingMarkdownLinksPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Markdown Links"),
+            Switch(
+                key="enabled",
+                text="Enable Markdown [label](url) conversion",
+                default=True,
+                subtext="Turn [Example](https://example.com) into native Telegram links before sending.",
+            ),
+            Switch(
+                key="allow_tg_and_mailto",
+                text="Allow tg:// and mailto: links",
+                default=True,
+                subtext="When off, only http:// and https:// URLs are converted.",
+            ),
+            Divider(text="Tip: escape a bracket with \\[text](url) to send it literally."),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+
+        text = getattr(params, "message", None)
+        if not isinstance(text, str) or "[" not in text or "](" not in text:
+            return HookResult()
+
+        allow_extra_schemes = bool(self.get_setting("allow_tg_and_mailto", True))
+        matches = []
+        for m in _MD_LINK_RE.finditer(text):
+            url = m.group(2).strip()
+            scheme = url.split(":", 1)[0].lower()
+            if not allow_extra_schemes and scheme not in ("http", "https"):
+                continue
+            matches.append(m)
+
+        if not matches:
+            return HookResult()
+
+        out_parts = []
+        new_entities = []
+        old_to_new = []
+        cursor = 0
+        new_u16 = 0
+
+        for m in matches:
+            plain = text[cursor : m.start()]
+            if plain:
+                out_parts.append(plain)
+                p_u16 = u16len(plain)
+                for k in range(p_u16):
+                    old_to_new.append(new_u16 + k)
+                new_u16 += p_u16
+
+            label = m.group(1)
+            url = m.group(2).strip()
+            label_u16 = u16len(label)
+
+            # Map '[', label, '](url)' in UTF-16 code units
+            open_u16 = u16len(text[m.start() : m.start(1)])
+            for _ in range(open_u16):
+                old_to_new.append(new_u16)
+
+            label_start_u16 = new_u16
+            out_parts.append(label)
+            for k in range(label_u16):
+                old_to_new.append(new_u16 + k)
+            new_u16 += label_u16
+
+            tail_u16 = u16len(text[m.end(1) : m.end()])
+            for _ in range(tail_u16):
+                old_to_new.append(new_u16)
+
+            if label_u16 > 0:
+                new_entities.append(
+                    RawEntity(
+                        TLEntityType.TEXT_LINK,
+                        offset=label_start_u16,
+                        length=label_u16,
+                        url=url,
+                    ).to_tlrpc_object()
+                )
+
+            cursor = m.end()
+
+        tail = text[cursor:]
+        if tail:
+            out_parts.append(tail)
+            t_u16 = u16len(tail)
+            for k in range(t_u16):
+                old_to_new.append(new_u16 + k)
+            new_u16 += t_u16
+
+        old_to_new.append(new_u16)
+
+        existing = _remap_existing_entities(getattr(params, "entities", None), old_to_new)
+        existing.extend(new_entities)
+
+        params.message = "".join(out_parts)
+        params.entities = existing
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

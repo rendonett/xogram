@@ -1,0 +1,163 @@
+"""Extract all URLs, emails, and [[wikilinks]] from the open note."""
+
+from datetime import datetime
+import re
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Selector, Switch
+import xogram_notes
+
+__id__ = "xogram_notes_links"
+__name__ = "Notes: Link Extractor"
+__description__ = "Extract all URLs, emails, and [[wikilinks]] into an Extracted Links section or a dedicated note."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_SECTION_START = "<!-- EXTRACTED_LINKS -->"
+_SECTION_END = "<!-- /EXTRACTED_LINKS -->"
+_SECTION_RE = re.compile(
+    r"\n*<!--\s*EXTRACTED_LINKS\s*-->.*?<!--\s*/EXTRACTED_LINKS\s*-->\s*",
+    re.DOTALL,
+)
+_URL_RE = re.compile(r"https?://[^\s<>()\[\]\"']+")
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_WIKILINK_RE = re.compile(r"\[\[([^\[\]]+)\]\]")
+
+
+def _clean_url(url: str) -> str:
+    return url.rstrip(".,;:!?)")
+
+
+def _dedupe(seq: list, enabled: bool) -> list:
+    if not enabled:
+        return list(seq)
+    seen = set()
+    out = []
+    for item in seq:
+        key = item.lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(item)
+    return out
+
+
+class NotesLinkExtractorPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.NOTES_MENU,
+                text="Extract Links & References",
+                on_click=self.run,
+            )
+        )
+
+    def on_plugin_unload(self):
+        if getattr(self, "_menu_id", None):
+            self.remove_menu_item(self._menu_id)
+
+    def create_settings(self):
+        return [
+            Header(text="Link Extractor"),
+            Selector(
+                key="destination",
+                text="Output destination",
+                default=0,
+                items=["Insert section in current note", "Write to separate note file"],
+            ),
+            Input(
+                key="output_file",
+                text="Output note path",
+                default="Extracted Links.md",
+                subtext="Used when destination is set to separate note file",
+            ),
+            Switch(
+                key="include_emails",
+                text="Extract email addresses",
+                default=True,
+            ),
+            Switch(
+                key="include_wikilinks",
+                text="Extract [[wikilinks]]",
+                default=True,
+            ),
+            Switch(
+                key="deduplicate",
+                text="Remove duplicates",
+                default=True,
+            ),
+            Divider(text="Updates existing Extracted Links section cleanly without duplicating it."),
+        ]
+
+    def run(self, ctx: dict):
+        state = xogram_notes.current()
+        text = ctx.get("text") if ctx.get("text") is not None else state.get("text", "")
+        title = ctx.get("title") or state.get("title") or "Untitled"
+
+        if not text:
+            BulletinHelper.show_error("Open a non-empty note first")
+            return
+
+        # Strip any previous extracted section before scanning
+        source = _SECTION_RE.sub("\n", text)
+        dedupe = bool(self.get_setting("deduplicate", True))
+
+        urls = _dedupe([_clean_url(m.group(0)) for m in _URL_RE.finditer(source)], dedupe)
+        emails = (
+            _dedupe([m.group(0) for m in _EMAIL_RE.finditer(source)], dedupe)
+            if bool(self.get_setting("include_emails", True))
+            else []
+        )
+        wikilinks = (
+            _dedupe([m.group(1).strip() for m in _WIKILINK_RE.finditer(source) if m.group(1).strip()], dedupe)
+            if bool(self.get_setting("include_wikilinks", True))
+            else []
+        )
+
+        total = len(urls) + len(emails) + len(wikilinks)
+        if total == 0:
+            BulletinHelper.show_info("No URLs, emails, or wikilinks found in this note")
+            return
+
+        lines = ["## Extracted Links"]
+        if urls:
+            lines.append("")
+            lines.append("### URLs")
+            for u in urls:
+                lines.append(f"- {u}")
+        if emails:
+            lines.append("")
+            lines.append("### Emails")
+            for e in emails:
+                lines.append(f"- {e}")
+        if wikilinks:
+            lines.append("")
+            lines.append("### Wikilinks")
+            for w in wikilinks:
+                lines.append(f"- [[{w}]]")
+
+        destination = int(self.get_setting("destination", 0) or 0)
+        if destination == 1:
+            out_path = str(self.get_setting("output_file", "Extracted Links.md") or "Extracted Links.md").strip()
+            if not out_path.lower().endswith(".md"):
+                out_path += ".md"
+            stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+            doc = f"# Extracted Links\n\n> Source: [[{title}]] ({stamp})\n\n" + "\n".join(lines[1:]).lstrip() + "\n"
+            try:
+                xogram_notes.write_note(out_path, doc)
+                xogram_notes.open_note(out_path)
+                BulletinHelper.show_success(f"Extracted {total} item(s) to {out_path}")
+            except Exception as exc:
+                BulletinHelper.show_error(f"Could not write {out_path}: {exc}")
+            return
+
+        block = f"{_SECTION_START}\n" + "\n".join(lines) + f"\n{_SECTION_END}"
+        cleaned_base = source.rstrip()
+        new_text = f"{cleaned_base}\n\n{block}\n" if cleaned_base else f"{block}\n"
+
+        if xogram_notes.set_text(new_text):
+            BulletinHelper.show_success(
+                f"Extracted {len(urls)} URL(s), {len(emails)} email(s), {len(wikilinks)} wikilink(s)"
+            )
+        else:
+            BulletinHelper.show_error("Could not update note text")

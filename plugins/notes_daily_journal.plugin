@@ -1,0 +1,149 @@
+"""Create and open a structured Daily Journal note in xogram Notes."""
+
+from datetime import date, timedelta
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Switch
+import xogram_notes
+
+__id__ = "xogram_notes_daily"
+__name__ = "Notes: Daily Journal"
+__description__ = "Create (if missing) and open Daily/YYYY-MM-DD.md with a structured Daily Journal template."
+__author__ = "xogram"
+__version__ = "1.0"
+
+
+def _sanitize_folder(raw: str) -> str:
+    cleaned = raw.strip().replace("\\", "/").strip("/")
+    parts = [p for p in cleaned.split("/") if p and p not in (".", "..")]
+    return "/".join(parts) or "Daily"
+
+
+class NotesDailyJournalPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.NOTES_MENU,
+                text="Open Today's Daily Journal",
+                on_click=self.run,
+            )
+        )
+
+    def on_plugin_unload(self):
+        if getattr(self, "_menu_id", None):
+            self.remove_menu_item(self._menu_id)
+
+    def create_settings(self):
+        return [
+            Header(text="Daily Journal"),
+            Input(
+                key="folder",
+                text="Journal subfolder",
+                default="Daily",
+                subtext="Relative folder inside your notes vault (default: Daily)",
+            ),
+            Switch(
+                key="include_frontmatter",
+                text="Include YAML frontmatter",
+                default=True,
+                subtext="Add title, date, and daily tag metadata at the top",
+            ),
+            Switch(
+                key="include_nav_links",
+                text="Include yesterday / tomorrow links",
+                default=True,
+                subtext="Add Obsidian [[wikilinks]] to adjacent daily notes",
+            ),
+            Switch(
+                key="include_reflection",
+                text="Include End-of-Day Reflection section",
+                default=False,
+            ),
+            Divider(text="Creates Daily/YYYY-MM-DD.md if missing and opens it."),
+        ]
+
+    def _build_template(self, today: date, folder: str) -> str:
+        iso = today.isoformat()
+        weekday = today.strftime("%A")
+        lines = []
+
+        if bool(self.get_setting("include_frontmatter", True)):
+            lines.extend([
+                "---",
+                f"title: Daily Journal {iso}",
+                f"created: {iso}",
+                "tags:",
+                "  - daily",
+                "  - journal",
+                "---",
+                "",
+            ])
+
+        lines.append(f"# {iso} — {weekday}")
+        lines.append("")
+
+        if bool(self.get_setting("include_nav_links", True)):
+            prev_iso = (today - timedelta(days=1)).isoformat()
+            next_iso = (today + timedelta(days=1)).isoformat()
+            lines.append(f"← [[{folder}/{prev_iso}|{prev_iso}]] | [[{folder}/{next_iso}|{next_iso}]] →")
+            lines.append("")
+
+        lines.extend([
+            "## Focus",
+            "- ",
+            "",
+            "## Tasks",
+            "- [ ] ",
+            "- [ ] ",
+            "- [ ] ",
+            "",
+            "## Notes",
+            "- ",
+            "",
+            "## Wins",
+            "- ",
+            "",
+        ])
+
+        if bool(self.get_setting("include_reflection", False)):
+            lines.extend([
+                "## Reflection",
+                "- What went well: ",
+                "- What to improve tomorrow: ",
+                "",
+            ])
+
+        return "\n".join(lines)
+
+    def run(self, ctx: dict):
+        if not (ctx.get("folder") or xogram_notes.folder()):
+            BulletinHelper.show_error("No notes folder is configured")
+            return
+
+        folder = _sanitize_folder(str(self.get_setting("folder", "Daily") or "Daily"))
+        today = date.today()
+        rel_path = f"{folder}/{today.isoformat()}.md"
+
+        created = False
+        try:
+            xogram_notes.read_note(rel_path)
+        except FileNotFoundError:
+            content = self._build_template(today, folder)
+            try:
+                xogram_notes.write_note(rel_path, content)
+                created = True
+            except Exception as exc:
+                BulletinHelper.show_error(f"Could not create journal: {exc}")
+                return
+        except Exception as exc:
+            BulletinHelper.show_error(f"Could not read journal: {exc}")
+            return
+
+        if xogram_notes.open_note(rel_path):
+            if created:
+                BulletinHelper.show_success(f"Created and opened {rel_path}")
+            else:
+                BulletinHelper.show_info(f"Opened {rel_path}")
+        else:
+            BulletinHelper.show_error(f"Failed to open {rel_path}")

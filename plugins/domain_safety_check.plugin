@@ -1,0 +1,191 @@
+"""Domain Safety Check — analyze URLs in a message for phishing and link tricks."""
+
+from __future__ import annotations
+
+import ipaddress
+import re
+from urllib.parse import urlsplit
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Switch
+
+__id__ = "xogram_domain_safety"
+__name__ = "Domain Safety Check"
+__description__ = "Context menu inspector that checks message links for punycode, raw IPs, @ credentials, and masked URLs."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_URL_RE = re.compile(r"https?://[^\s<>\"'()]+", re.IGNORECASE)
+_DOMAIN_LIKE_RE = re.compile(r"^(?:https?://)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/:?#]|$)", re.IGNORECASE)
+_TRAILING_PUNCT = ".,;:!?)]}>"
+_SHORTENERS = frozenset({
+    "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly",
+    "cutt.ly", "rb.gy", "shorturl.at", "clck.ru", "vk.cc", "rebrand.ly",
+})
+
+
+def _u16_slice(text: str, offset: int, length: int) -> str:
+    raw = text.encode("utf-16-le")
+    start = max(0, offset * 2)
+    end = max(start, (offset + length) * 2)
+    return raw[start:end].decode("utf-16-le", errors="ignore")
+
+
+def _extract_message_and_entities(ctx: dict):
+    msg = ctx.get("message")
+    text = ""
+    entities = []
+    if msg is not None:
+        text = getattr(msg, "messageText", "") or ""
+        owner = getattr(msg, "messageOwner", None)
+        if owner is not None:
+            if not text:
+                text = getattr(owner, "message", "") or ""
+            entities = list(getattr(owner, "entities", None) or [])
+    if not text and isinstance(ctx.get("text"), str):
+        text = ctx["text"]
+    return text, entities
+
+
+def _is_ip_host(host: str) -> bool:
+    if not host:
+        return False
+    cleaned = host.strip("[]")
+    try:
+        ipaddress.ip_address(cleaned)
+        return True
+    except ValueError:
+        return False
+
+
+def _inspect_url(url: str, label: str, warn_http: bool, warn_shorteners: bool):
+    issues = []
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return [f"Malformed URL: {url[:40]}"]
+
+    scheme = (parsed.scheme or "").lower()
+    netloc = parsed.netloc or ""
+    host = (parsed.hostname or "").lower()
+
+    if "@" in netloc:
+        issues.append("credential/redirect '@' in URL")
+
+    if not host:
+        issues.append("missing hostname")
+        return issues
+
+    if "xn--" in host:
+        try:
+            decoded = host.encode("ascii").decode("idna")
+            issues.append(f"punycode IDN ({host} -> {decoded})")
+        except Exception:
+            issues.append(f"punycode IDN ({host})")
+
+    if _is_ip_host(host):
+        issues.append(f"raw IP host ({host})")
+
+    if parsed.port is not None and parsed.port not in (80, 443):
+        issues.append(f"unusual port :{parsed.port}")
+
+    if warn_http and scheme == "http":
+        issues.append("unencrypted http://")
+
+    if warn_shorteners and host in _SHORTENERS:
+        issues.append(f"URL shortener ({host})")
+
+    if len(host.split(".")) >= 5:
+        issues.append(f"deep subdomain ({host})")
+
+    if label:
+        m = _DOMAIN_LIKE_RE.match(label.strip())
+        if m:
+            shown_host = m.group(1).lower().lstrip("www.")
+            real_host = host.lstrip("www.")
+            if shown_host != real_host and not real_host.endswith("." + shown_host):
+                issues.append(f"masked link (shows '{shown_host}' -> goes to '{real_host}')")
+
+    return issues
+
+
+class DomainSafetyCheckPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        self._menu_id = None
+
+    def on_plugin_load(self):
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.MESSAGE_CONTEXT_MENU,
+                text="Check link safety",
+                on_click=self._on_check,
+                item_id="xogram_domain_safety_check",
+            )
+        )
+
+    def on_plugin_unload(self):
+        if self._menu_id:
+            self.remove_menu_item(self._menu_id)
+            self._menu_id = None
+
+    def create_settings(self):
+        return [
+            Header(text="Domain Safety Check"),
+            Switch(
+                key="warn_http",
+                text="Flag unencrypted http:// links",
+                default=True,
+            ),
+            Switch(
+                key="warn_shorteners",
+                text="Flag URL shorteners",
+                default=True,
+                subtext="Warn on bit.ly, tinyurl.com, t.co, clck.ru, etc.",
+            ),
+            Divider(text="Checks punycode (xn--), raw IP hosts, '@' credential tricks, and masked links."),
+        ]
+
+    def _on_check(self, ctx: dict):
+        text, entities = _extract_message_and_entities(ctx)
+        targets = []  # (url, label)
+        seen = set()
+
+        for ent in entities:
+            ent_url = getattr(ent, "url", None)
+            if isinstance(ent_url, str) and ent_url:
+                label = _u16_slice(text, getattr(ent, "offset", 0), getattr(ent, "length", 0))
+                key = (ent_url, label)
+                if key not in seen:
+                    seen.add(key)
+                    targets.append(key)
+
+        for m in _URL_RE.finditer(text):
+            raw = m.group(0).rstrip(_TRAILING_PUNCT)
+            key = (raw, "")
+            if raw and key not in seen:
+                seen.add(key)
+                targets.append(key)
+
+        if not targets:
+            BulletinHelper.show_info("No URLs found in this message.")
+            return
+
+        warn_http = bool(self.get_setting("warn_http", True))
+        warn_shorteners = bool(self.get_setting("warn_shorteners", True))
+
+        warnings = []
+        for url, label in targets:
+            issues = _inspect_url(url, label, warn_http, warn_shorteners)
+            if issues:
+                host = urlsplit(url).hostname or url[:32]
+                warnings.append(f"{host}: {', '.join(issues)}")
+
+        if not warnings:
+            noun = "link" if len(targets) == 1 else "links"
+            BulletinHelper.show_success(f"Safe: checked {len(targets)} {noun}, no red flags.")
+        else:
+            shown = "; ".join(warnings[:3])
+            extra = f" (+{len(warnings) - 3} more)" if len(warnings) > 3 else ""
+            BulletinHelper.show_error(f"Suspicious: {shown}{extra}")

@@ -1,0 +1,92 @@
+"""Flip text upside-down using Unicode characters."""
+
+from __future__ import annotations
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Header, Input, Switch
+
+__id__ = "xogram_upside_down"
+__name__ = "Upside Down Text"
+__description__ = "Flips text upside-down in Unicode and reverses character order with .flip <text>."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_FLIP_MAP = str.maketrans({
+    "a": "ɐ", "b": "q", "c": "ɔ", "d": "p", "e": "ǝ", "f": "ɟ", "g": "ƃ",
+    "h": "ɥ", "i": "ᴉ", "j": "ɾ", "k": "ʞ", "l": "l", "m": "ɯ", "n": "u",
+    "o": "o", "p": "d", "q": "b", "r": "ɹ", "s": "s", "t": "ʇ", "u": "n",
+    "v": "ʌ", "w": "ʍ", "x": "x", "y": "ʎ", "z": "z",
+    "A": "∀", "B": "𐐒", "C": "Ɔ", "D": "ᗡ", "E": "Ǝ", "F": "Ⅎ", "G": "פ",
+    "H": "H", "I": "I", "J": "ſ", "K": "ʞ", "L": "˥", "M": "W", "N": "N",
+    "O": "O", "P": "Ԁ", "Q": "Ό", "R": "ᴚ", "S": "S", "T": "⊥", "U": "∩",
+    "V": "Λ", "W": "M", "X": "X", "Y": "⅄", "Z": "Z",
+    "0": "0", "1": "Ɩ", "2": "ᄅ", "3": "Ɛ", "4": "ㄣ", "5": "ϛ", "6": "9",
+    "7": "ㄥ", "8": "8", "9": "6",
+    ".": "˙", ",": "'", "'": ",", "\"": "„", "`": ",", "?": "¿", "!": "¡",
+    "[": "]", "]": "[", "(": ")", ")": "(", "{": "}", "}": "{", "<": ">",
+    ">": "<", "&": "⅋", "_": "‾", ";": "؛", "^": "v",
+    # Common Cyrillic approximations
+    "а": "ɐ", "в": "ʚ", "е": "ǝ", "и": "и", "к": "ʞ", "м": "w", "н": "н",
+    "о": "о", "п": "u", "р": "d", "с": "ɔ", "т": "ɯ", "у": "ʎ", "х": "х",
+    "ч": "Һ", "ш": "m", "ь": "q", "э": "є", "я": "ʁ",
+    "А": "∀", "Е": "Ǝ", "Н": "Н", "О": "О", "П": "U", "Р": "Ԁ", "С": "Ɔ",
+    "Т": "⊥", "Х": "Х", "Ш": "M",
+})
+
+
+def _flip_text(text: str, reverse_chars: bool, reverse_lines: bool) -> str:
+    lines = text.split("\n")
+    flipped_lines = []
+    for line in lines:
+        mapped = line.translate(_FLIP_MAP)
+        if reverse_chars:
+            mapped = mapped[::-1]
+        flipped_lines.append(mapped)
+    if reverse_lines and len(flipped_lines) > 1:
+        flipped_lines.reverse()
+    return "\n".join(flipped_lines)
+
+
+class UpsideDownPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Upside Down Text"),
+            Input(
+                key="command",
+                text="Command prefix",
+                default=".flip",
+                subtext="Usage: .flip hello world -> plɹoʍ ollǝɥ",
+            ),
+            Switch(
+                key="reverse_chars",
+                text="Reverse character order",
+                default=True,
+                subtext="Reads right-to-left when flipped upside down",
+            ),
+            Switch(
+                key="reverse_lines",
+                text="Reverse line order for multiline text",
+                default=True,
+            ),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        msg = params.message
+        cmd = (self.get_setting("command", ".flip") or ".flip").strip()
+        if not cmd or not (msg.startswith(cmd + " ") or msg.startswith(cmd + "\n")):
+            return HookResult()
+
+        body = msg[len(cmd) + 1:]
+        if not body:
+            return HookResult()
+
+        reverse_chars = bool(self.get_setting("reverse_chars", True))
+        reverse_lines = bool(self.get_setting("reverse_lines", True))
+        params.message = _flip_text(body, reverse_chars, reverse_lines)
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

@@ -1,0 +1,171 @@
+"""Base64 encoder, decoder, and message context menu decoder plugin (.b64 / .b64d)."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import re
+from typing import Any, Optional
+
+from base_plugin import BasePlugin, HookResult, HookStrategy, MenuItemData, MenuItemType
+from extera_utils.text_formatting import RawEntity, TLEntityType, u16len
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Switch
+
+__id__ = "xogram_base64"
+__name__ = "Base64 Tool"
+__description__ = "Encodes (.b64), decodes (.b64d), and adds a 'Decode Base64' message context menu"
+__author__ = "xogram"
+__version__ = "1.0"
+
+_B64_TOKEN_RE = re.compile(r"[A-Za-z0-9+/_-]{4,}={0,2}")
+
+
+def _decode_b64_bytes(token: str) -> bytes:
+    cleaned = re.sub(r"\s+", "", token)
+    if not cleaned:
+        raise ValueError("Empty Base64 input")
+    # Normalize URL-safe alphabet and restore missing padding
+    normalized = cleaned.replace("-", "+").replace("_", "/")
+    pad = (-len(normalized)) % 4
+    if pad == 3:
+        raise ValueError("Invalid Base64 length")
+    normalized += "=" * pad
+    try:
+        return base64.b64decode(normalized, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError(f"Invalid Base64 data: {exc}") from None
+
+
+def _bytes_to_display(raw: bytes) -> str:
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        hex_preview = raw[:64].hex(" ")
+        suffix = " ..." if len(raw) > 64 else ""
+        return f"<binary {len(raw)} bytes: {hex_preview}{suffix}>"
+
+
+def _extract_message_text(context: Any) -> str:
+    msg = context.get("message") if isinstance(context, dict) else None
+    if msg is None:
+        return ""
+    if isinstance(msg, str):
+        return msg
+    text = getattr(msg, "messageText", None)
+    if not text and hasattr(msg, "getMessageText"):
+        text = msg.getMessageText()
+    if not text:
+        owner = getattr(msg, "messageOwner", None)
+        text = getattr(owner, "message", "") if owner is not None else ""
+    return str(text or "")
+
+
+class Base64ToolPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        self._menu_item_id: Optional[str] = None
+
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+        self._menu_item_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.MESSAGE_CONTEXT_MENU,
+                text="Decode Base64",
+                on_click=self._on_decode_menu_click,
+                item_id="xogram_base64_decode",
+            )
+        )
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+        if self._menu_item_id:
+            self.remove_menu_item(self._menu_item_id)
+            self._menu_item_id = None
+
+    def create_settings(self):
+        return [
+            Header(text="Base64 Tool (.b64 / .b64d)"),
+            Switch(
+                key="url_safe",
+                text="URL-safe Base64 encoding",
+                subtext="Use '-' and '_' instead of '+' and '/' when encoding",
+                default=False,
+            ),
+            Switch(
+                key="strip_padding",
+                text="Strip '=' padding on encode",
+                default=False,
+            ),
+            Switch(
+                key="monospace_output",
+                text="Format encoded output as inline code",
+                default=True,
+            ),
+            Divider(text="Also adds 'Decode Base64' to the message context menu."),
+        ]
+
+    def _on_decode_menu_click(self, context: dict):
+        text = _extract_message_text(context).strip()
+        if not text:
+            BulletinHelper.show_error("Message has no text to decode")
+            return
+
+        # Try full message first, then candidate tokens inside the message
+        candidates = [text] + sorted(
+            _B64_TOKEN_RE.findall(text), key=len, reverse=True
+        )
+        for cand in candidates:
+            try:
+                raw = _decode_b64_bytes(cand)
+                decoded = _bytes_to_display(raw)
+                if len(decoded) > 280:
+                    decoded = decoded[:277] + "..."
+                BulletinHelper.show_info(f"Base64 decoded:\n{decoded}")
+                return
+            except ValueError:
+                continue
+
+        BulletinHelper.show_error("No valid Base64 content found in message")
+
+    def on_send_message_hook(self, account: int, params: Any) -> HookResult:
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        text = params.message.strip()
+        if text == ".b64" or text.startswith(".b64 ") or text.startswith(".b64\n"):
+            payload = text[4:].strip()
+            if not payload:
+                BulletinHelper.show_error("Usage: .b64 <text>")
+                return HookResult(strategy=HookStrategy.CANCEL)
+            data = payload.encode("utf-8")
+            url_safe = bool(self.get_setting("url_safe", False))
+            encoded = (
+                base64.urlsafe_b64encode(data) if url_safe else base64.b64encode(data)
+            ).decode("ascii")
+            if bool(self.get_setting("strip_padding", False)):
+                encoded = encoded.rstrip("=")
+            params.message = encoded
+            if bool(self.get_setting("monospace_output", True)):
+                params.entities = [
+                    RawEntity(TLEntityType.CODE, 0, u16len(encoded)).to_tlrpc_object()
+                ]
+            else:
+                params.entities = []
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+        if text == ".b64d" or text.startswith(".b64d ") or text.startswith(".b64d\n"):
+            payload = text[5:].strip()
+            if not payload:
+                BulletinHelper.show_error("Usage: .b64d <base64>")
+                return HookResult(strategy=HookStrategy.CANCEL)
+            try:
+                raw = _decode_b64_bytes(payload)
+            except ValueError as exc:
+                BulletinHelper.show_error(str(exc))
+                return HookResult(strategy=HookStrategy.CANCEL)
+            params.message = _bytes_to_display(raw)
+            params.entities = []
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+        return HookResult()

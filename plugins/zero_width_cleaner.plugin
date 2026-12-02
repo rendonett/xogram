@@ -1,0 +1,164 @@
+"""Zero-Width Cleaner — strip invisible zero-width and BiDi control characters."""
+
+from __future__ import annotations
+
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import u16len
+from ui.settings import Divider, Header, Switch
+
+__id__ = "xogram_zero_width_cleaner"
+__name__ = "Zero-Width Cleaner"
+__description__ = "Strip invisible zero-width and BiDi control characters from outgoing and/or incoming messages."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_INVISIBLE_CHARS = frozenset(
+    [chr(c) for c in range(0x200B, 0x2010)]
+    + [chr(c) for c in range(0x202A, 0x202F)]
+    + ["\ufeff", "\u2060"]
+)
+
+_QUICK_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff\u2060]")
+
+
+def _is_emoji_neighbor(ch: str) -> bool:
+    cp = ord(ch)
+    return (
+        cp >= 0x1F000
+        or 0x2600 <= cp <= 0x27BF
+        or cp in (0xFE0E, 0xFE0F, 0x20E3)
+    )
+
+
+def _strip_invisible(text: str, entities, preserve_emoji_zwj: bool):
+    """Strip invisible characters while keeping UTF-16 entity offsets accurate."""
+    if not text or not _QUICK_RE.search(text):
+        return text, entities, False
+
+    out_chars = []
+    # Map old UTF-16 code-unit index -> new UTF-16 code-unit index
+    old_to_new = []
+    new_u16 = 0
+    n = len(text)
+    removed_any = False
+
+    for idx, ch in enumerate(text):
+        ch_u16 = u16len(ch)
+        strip = ch in _INVISIBLE_CHARS
+        if strip and ch == "\u200d" and preserve_emoji_zwj:
+            prev_c = text[idx - 1] if idx > 0 else ""
+            next_c = text[idx + 1] if idx + 1 < n else ""
+            if prev_c and next_c and (_is_emoji_neighbor(prev_c) or _is_emoji_neighbor(next_c)):
+                strip = False
+
+        if strip:
+            removed_any = True
+            for _ in range(ch_u16):
+                old_to_new.append(new_u16)
+        else:
+            out_chars.append(ch)
+            for k in range(ch_u16):
+                old_to_new.append(new_u16 + k)
+            new_u16 += ch_u16
+
+    if not removed_any:
+        return text, entities, False
+
+    old_to_new.append(new_u16)
+    cleaned = "".join(out_chars)
+
+    if entities:
+        max_old = len(old_to_new) - 1
+        updated = []
+        for ent in entities:
+            start = max(0, min(getattr(ent, "offset", 0), max_old))
+            end = max(start, min(start + getattr(ent, "length", 0), max_old))
+            ns = old_to_new[start]
+            ne = old_to_new[end]
+            if ne > ns:
+                ent.offset = ns
+                ent.length = ne - ns
+                updated.append(ent)
+        entities = updated
+
+    return cleaned, entities, True
+
+
+class ZeroWidthCleanerPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+        if hasattr(self, "add_incoming_message_hook"):
+            self.add_incoming_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+        if hasattr(self, "remove_incoming_message_hook"):
+            self.remove_incoming_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Zero-Width Cleaner"),
+            Switch(
+                key="clean_outgoing",
+                text="Clean outgoing messages",
+                default=True,
+                subtext="Remove zero-width spaces and BiDi overrides before sending.",
+            ),
+            Switch(
+                key="clean_incoming",
+                text="Clean incoming messages",
+                default=True,
+                subtext="Strip hidden tracking/spoofing characters from received messages.",
+            ),
+            Divider(),
+            Switch(
+                key="preserve_emoji_zwj",
+                text="Preserve compound emoji ZWJ",
+                default=True,
+                subtext="Keep U+200D when joining multi-codepoint emojis (e.g. family/profession emojis).",
+            ),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("clean_outgoing", True):
+            return HookResult()
+
+        text = getattr(params, "message", None)
+        if not isinstance(text, str) or not text:
+            return HookResult()
+
+        cleaned, entities, changed = _strip_invisible(
+            text,
+            getattr(params, "entities", None),
+            bool(self.get_setting("preserve_emoji_zwj", True)),
+        )
+        if not changed:
+            return HookResult()
+
+        params.message = cleaned
+        if entities is not None:
+            params.entities = entities
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+    def on_incoming_message_hook(self, account, message):
+        if not self.get_setting("clean_incoming", True):
+            return HookResult()
+
+        text = getattr(message, "message", None)
+        if not isinstance(text, str) or not text:
+            return HookResult()
+
+        cleaned, entities, changed = _strip_invisible(
+            text,
+            getattr(message, "entities", None),
+            bool(self.get_setting("preserve_emoji_zwj", True)),
+        )
+        if not changed:
+            return HookResult()
+
+        message.message = cleaned
+        if entities is not None:
+            message.entities = entities
+        return HookResult(strategy=HookStrategy.MODIFY, message=message)

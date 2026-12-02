@@ -1,0 +1,221 @@
+"""Link Tracker Stripper — remove tracking query parameters from URLs."""
+
+from __future__ import annotations
+
+import re
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import u16len
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Switch
+
+__id__ = "xogram_link_tracker_stripper"
+__name__ = "Link Tracker Stripper"
+__description__ = "Strip utm_*, fbclid, gclid, yclid, si, igshid, and other tracking params from URLs."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_URL_RE = re.compile(r"https?://[^\s<>\"'()]+", re.IGNORECASE)
+_TRAILING_PUNCT = ".,;:!?)]}>"
+
+_DEFAULT_EXACT_PARAMS = frozenset({
+    "fbclid",
+    "gclid",
+    "yclid",
+    "mc_eid",
+    "igshid",
+    "si",
+    "ref",
+    "spm",
+    "feature",
+    "pp",
+})
+
+
+def _split_trailing_punct(url: str):
+    trimmed = url
+    suffix = ""
+    while trimmed and trimmed[-1] in _TRAILING_PUNCT:
+        suffix = trimmed[-1] + suffix
+        trimmed = trimmed[:-1]
+    return trimmed, suffix
+
+
+def _clean_url(url: str, extra_params: frozenset) -> str:
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    if not parts.query:
+        return url
+
+    params = parse_qsl(parts.query, keep_blank_values=True)
+    kept = []
+    removed = False
+    for k, v in params:
+        kl = k.lower()
+        if kl.startswith("utm_") or kl in _DEFAULT_EXACT_PARAMS or kl in extra_params:
+            removed = True
+            continue
+        kept.append((k, v))
+
+    if not removed:
+        return url
+
+    new_query = urlencode(kept, doseq=True)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, new_query, parts.fragment))
+
+
+def _rewrite_text_and_entities(text: str, entities, extra_params: frozenset):
+    """Rewrite URLs in text and adjust UTF-16 entity offsets + TextUrl targets."""
+    if not text:
+        return text, entities, False
+
+    changed = False
+    replacements = []  # (start_char, end_char, old_u16_start, old_u16_end, new_str, delta_u16)
+
+    for m in _URL_RE.finditer(text):
+        raw = m.group(0)
+        core, suffix = _split_trailing_punct(raw)
+        cleaned = _clean_url(core, extra_params)
+        if cleaned != core:
+            new_full = cleaned + suffix
+            u16_start = u16len(text[: m.start()])
+            u16_old_len = u16len(raw)
+            u16_new_len = u16len(new_full)
+            replacements.append((
+                m.start(),
+                m.end(),
+                u16_start,
+                u16_start + u16_old_len,
+                new_full,
+                u16_new_len - u16_old_len,
+            ))
+
+    if replacements:
+        changed = True
+        out_parts = []
+        cursor = 0
+        for s, e, _, _, new_full, _ in replacements:
+            out_parts.append(text[cursor:s])
+            out_parts.append(new_full)
+            cursor = e
+        out_parts.append(text[cursor:])
+        text = "".join(out_parts)
+
+    if entities:
+        for ent in entities:
+            url_attr = getattr(ent, "url", None)
+            if isinstance(url_attr, str) and url_attr:
+                cleaned_ent_url = _clean_url(url_attr, extra_params)
+                if cleaned_ent_url != url_attr:
+                    ent.url = cleaned_ent_url
+                    changed = True
+
+            if replacements:
+                offset = getattr(ent, "offset", 0)
+                length = getattr(ent, "length", 0)
+                end = offset + length
+                new_offset = offset
+                new_end = end
+                for _, _, r_start, r_end, _, delta in replacements:
+                    if r_end <= offset:
+                        new_offset += delta
+                        new_end += delta
+                    elif r_start < end:
+                        new_end += delta
+                ent.offset = max(0, new_offset)
+                ent.length = max(0, new_end - new_offset)
+
+    return text, entities, changed
+
+
+class LinkTrackerStripperPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+        if hasattr(self, "add_incoming_message_hook"):
+            self.add_incoming_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+        if hasattr(self, "remove_incoming_message_hook"):
+            self.remove_incoming_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Link Tracker Stripper"),
+            Switch(
+                key="strip_outgoing",
+                text="Clean outgoing messages",
+                default=True,
+                subtext="Remove tracking parameters from URLs before sending.",
+            ),
+            Switch(
+                key="strip_incoming",
+                text="Clean incoming messages",
+                default=False,
+                subtext="Also strip tracking parameters from received messages.",
+            ),
+            Switch(
+                key="show_toast",
+                text="Notify when trackers removed",
+                default=False,
+                subtext="Show a toast when outgoing links are cleaned.",
+            ),
+            Divider(),
+            Input(
+                key="extra_params",
+                text="Extra query params to strip",
+                default="",
+                subtext="Comma-separated list (e.g. ref_src, tt_medium, source).",
+            ),
+        ]
+
+    def _extra_params(self) -> frozenset:
+        raw = self.get_setting("extra_params", "") or ""
+        return frozenset(p.strip().lower() for p in raw.split(",") if p.strip())
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("strip_outgoing", True):
+            return HookResult()
+
+        text = getattr(params, "message", None)
+        entities = getattr(params, "entities", None)
+        if not isinstance(text, str) and not entities:
+            return HookResult()
+
+        new_text, new_entities, changed = _rewrite_text_and_entities(
+            text or "", entities, self._extra_params()
+        )
+        if not changed:
+            return HookResult()
+
+        if isinstance(text, str):
+            params.message = new_text
+        if new_entities is not None:
+            params.entities = new_entities
+        if self.get_setting("show_toast", False):
+            BulletinHelper.show_info("Stripped tracking params from link")
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+    def on_incoming_message_hook(self, account, message):
+        if not self.get_setting("strip_incoming", False):
+            return HookResult()
+
+        text = getattr(message, "message", None)
+        entities = getattr(message, "entities", None)
+        if not isinstance(text, str) and not entities:
+            return HookResult()
+
+        new_text, new_entities, changed = _rewrite_text_and_entities(
+            text or "", entities, self._extra_params()
+        )
+        if not changed:
+            return HookResult()
+
+        if isinstance(text, str):
+            message.message = new_text
+        if new_entities is not None:
+            message.entities = new_entities
+        return HookResult(strategy=HookStrategy.MODIFY, message=message)

@@ -1,0 +1,124 @@
+"""Smart typographical replacements for outgoing messages."""
+
+from __future__ import annotations
+
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Divider, Header, Selector, Switch
+
+__id__ = "xogram_smart_typographer"
+__name__ = "Smart Typographer"
+__description__ = "Replaces --, ..., (c)/(r)/(tm), arrows, and optional smart quotes while skipping code blocks."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_SKIP_RE = re.compile(r"(```[\s\S]*?```|`[^`\n]+`|https?://\S+|www\.\S+)", re.IGNORECASE)
+_DOUBLE_QUOTE_RE = re.compile(r'"([^"\n]+)"')
+
+
+def _apply_typography(
+    text: str,
+    dashes: bool,
+    ellipsis: bool,
+    symbols: bool,
+    arrows: bool,
+    quote_style: int,
+) -> str:
+    if arrows:
+        text = text.replace("<->", "↔")
+        text = text.replace("->", "→")
+        text = text.replace("<-", "←")
+
+    if dashes:
+        # Replace --- or -- with em dash, but leave standalone divider lines intact.
+        text = re.sub(r"(?<!-)(?:---|--)(?!-)", "—", text)
+
+    if ellipsis:
+        text = re.sub(r"(?<!\.)\.\.\.(?!\.)", "…", text)
+
+    if symbols:
+        text = re.sub(r"\([cC]\)", "©", text)
+        text = re.sub(r"\([rR]\)", "®", text)
+        text = re.sub(r"\([tT][mM]\)", "™", text)
+
+    if quote_style == 1:
+        text = _DOUBLE_QUOTE_RE.sub(r"«\1»", text)
+    elif quote_style == 2:
+        text = _DOUBLE_QUOTE_RE.sub(r"“\1”", text)
+
+    return text
+
+
+class SmartTypographerPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Smart Typographer"),
+            Switch(
+                key="enabled",
+                text="Enable Smart Typographer",
+                default=True,
+                subtext="Automatically format outgoing messages (skips code blocks and URLs)",
+            ),
+            Divider(text="Replacements"),
+            Switch(
+                key="replace_dashes",
+                text="Dashes (-- → —)",
+                default=True,
+            ),
+            Switch(
+                key="replace_ellipsis",
+                text="Ellipsis (... → …)",
+                default=True,
+            ),
+            Switch(
+                key="replace_symbols",
+                text="Symbols ((c)/(r)/(tm) → ©/®/™)",
+                default=True,
+            ),
+            Switch(
+                key="replace_arrows",
+                text="Arrows (-> / <- / <-> → → / ← / ↔)",
+                default=True,
+            ),
+            Selector(
+                key="quotes_style",
+                text="Smart quotes",
+                default=0,
+                items=["Off", "«Guillemets»", "“Curly Quotes”"],
+            ),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        msg = params.message
+        # Leave explicit slash/dot commands untouched to avoid breaking CLI-style args.
+        if msg.startswith("/"):
+            return HookResult()
+
+        dashes = bool(self.get_setting("replace_dashes", True))
+        ellipsis = bool(self.get_setting("replace_ellipsis", True))
+        symbols = bool(self.get_setting("replace_symbols", True))
+        arrows = bool(self.get_setting("replace_arrows", True))
+        quote_style = int(self.get_setting("quotes_style", 0) or 0)
+
+        parts = _SKIP_RE.split(msg)
+        out = []
+        for idx, part in enumerate(parts):
+            if idx % 2 == 1:
+                out.append(part)
+            else:
+                out.append(_apply_typography(part, dashes, ellipsis, symbols, arrows, quote_style))
+
+        new_msg = "".join(out)
+        if new_msg != msg:
+            params.message = new_msg
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+        return HookResult()

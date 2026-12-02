@@ -1,0 +1,162 @@
+"""Regex Incoming Filter — hide or redact incoming messages using regular expressions."""
+
+from __future__ import annotations
+
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Selector, Switch
+
+__id__ = "xogram_regex_filter"
+__name__ = "Regex Incoming Filter"
+__description__ = "Hide or redact incoming messages matching user-configured regular expression patterns."
+__author__ = "xogram"
+__version__ = "1.0"
+
+
+class RegexIncomingFilterPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        self._cache_key = None
+        self._compiled = []
+
+    def on_plugin_load(self):
+        if not hasattr(self, "add_incoming_message_hook"):
+            return
+        self.add_incoming_message_hook()
+
+    def on_plugin_unload(self):
+        if hasattr(self, "remove_incoming_message_hook"):
+            self.remove_incoming_message_hook()
+
+    def _on_patterns_changed(self, value):
+        self._cache_key = None
+        raw = str(value or "").strip()
+        if not raw:
+            return
+        flags = re.IGNORECASE if self.get_setting("case_insensitive", True) else 0
+        invalid = []
+        for idx, line in enumerate(self._split_patterns(raw), start=1):
+            try:
+                re.compile(line, flags)
+            except re.error as exc:
+                invalid.append(f"#{idx}: {exc}")
+        if invalid:
+            BulletinHelper.show_error(f"Invalid regex ({'; '.join(invalid[:2])})")
+
+    @staticmethod
+    def _split_patterns(raw: str):
+        parts = []
+        for chunk in raw.splitlines():
+            for piece in chunk.split(";;"):
+                p = piece.strip()
+                if p:
+                    parts.append(p)
+        return parts
+
+    def _get_compiled(self):
+        raw = (self.get_setting("patterns", "") or "").strip()
+        ci = bool(self.get_setting("case_insensitive", True))
+        key = (raw, ci)
+        if key == self._cache_key:
+            return self._compiled
+
+        compiled = []
+        flags = re.IGNORECASE if ci else 0
+        for pat in self._split_patterns(raw):
+            try:
+                compiled.append(re.compile(pat, flags))
+            except re.error as exc:
+                self.logger.warning("Skipping invalid regex %r: %s", pat, exc)
+
+        self._cache_key = key
+        self._compiled = compiled
+        return compiled
+
+    def create_settings(self):
+        return [
+            Header(text="Regex Incoming Filter"),
+            Switch(
+                key="enabled",
+                text="Enable regex filter",
+                default=True,
+                subtext="Evaluate regex patterns against incoming message text.",
+            ),
+            Input(
+                key="patterns",
+                text="Regex patterns (separate multiple with ;;)",
+                default="",
+                subtext="Example: (?:bit\\.ly|tinyurl\\.com)/\\S+ ;; \\b(?:casino|betting)\\b",
+                on_change=self._on_patterns_changed,
+            ),
+            Selector(
+                key="action",
+                text="Action on match",
+                default=0,
+                items=["Redact matched text", "Replace entire message", "Hide message completely"],
+            ),
+            Input(
+                key="replacement",
+                text="Redaction text",
+                default="[Redacted]",
+                subtext="Replaces matched substrings or full message depending on action.",
+            ),
+            Divider(text="Options"),
+            Switch(
+                key="case_insensitive",
+                text="Case-insensitive",
+                default=True,
+            ),
+            Switch(
+                key="ignore_outgoing",
+                text="Ignore my own messages",
+                default=True,
+            ),
+        ]
+
+    def on_incoming_message_hook(self, account, message):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+
+        if self.get_setting("ignore_outgoing", True) and getattr(message, "out", False):
+            return HookResult()
+
+        text = getattr(message, "message", None)
+        if not isinstance(text, str) or not text:
+            return HookResult()
+
+        patterns = self._get_compiled()
+        if not patterns:
+            return HookResult()
+
+        matched = any(p.search(text) for p in patterns)
+        if not matched:
+            return HookResult()
+
+        try:
+            action = int(self.get_setting("action", 0))
+        except (ValueError, TypeError):
+            action = 0
+
+        if action == 2:
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        replacement = self.get_setting("replacement", "[Redacted]") or "[Redacted]"
+        if action == 1:
+            message.message = replacement
+            if hasattr(message, "entities") and message.entities:
+                message.entities = []
+            return HookResult(strategy=HookStrategy.MODIFY, message=message)
+
+        new_text = text
+        for p in patterns:
+            new_text = p.sub(lambda _m: replacement, new_text)
+
+        if new_text == text:
+            return HookResult()
+
+        message.message = new_text
+        if hasattr(message, "entities") and message.entities:
+            message.entities = []
+        return HookResult(strategy=HookStrategy.MODIFY, message=message)

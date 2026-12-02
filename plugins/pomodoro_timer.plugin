@@ -1,0 +1,173 @@
+"""Pomodoro Timer — focus & break timer triggered via '.pomo [minutes]' or Drawer Menu."""
+
+from __future__ import annotations
+
+import threading
+import time
+
+from base_plugin import BasePlugin, HookResult, HookStrategy, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Switch
+
+__id__ = "xogram_pomodoro"
+__name__ = "Pomodoro Timer"
+__description__ = "Start background Pomodoro focus/break sessions with '.pomo [minutes]' or from the drawer menu."
+__author__ = "xogram"
+__version__ = "1.0"
+
+
+class PomodoroTimerPlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        self._lock = threading.Lock()
+        self._timer = None
+        self._phase = None  # "work" | "break" | None
+        self._ends_at = 0.0
+        self._menu_id = None
+
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.DRAWER_MENU,
+                text="Pomodoro Timer",
+                on_click=self._on_drawer_click,
+                item_id="xogram_pomodoro_toggle",
+            )
+        )
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+        if self._menu_id:
+            self.remove_menu_item(self._menu_id)
+            self._menu_id = None
+        self._cancel_timer()
+
+    def create_settings(self):
+        return [
+            Header(text="Pomodoro Timer"),
+            Input(
+                key="work_minutes",
+                text="Default work duration (minutes)",
+                default="25",
+                subtext="Used by '.pomo' without arguments and the Drawer Menu button.",
+            ),
+            Input(
+                key="break_minutes",
+                text="Break duration (minutes)",
+                default="5",
+                subtext="Duration of the break phase after focus completes.",
+            ),
+            Switch(
+                key="auto_break",
+                text="Auto-start break after focus",
+                default=True,
+                subtext="Automatically begin a break timer when the work session ends.",
+            ),
+            Divider(text="Commands (cancelled before sending): .pomo [minutes] | .pomo status | .pomo stop"),
+        ]
+
+    def _minutes_setting(self, key: str, default: int) -> float:
+        try:
+            val = float(str(self.get_setting(key, str(default)) or default).strip())
+        except ValueError:
+            val = float(default)
+        return max(0.5, min(240.0, val))
+
+    def _cancel_timer(self):
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            was_running = self._phase is not None
+            self._phase = None
+            self._ends_at = 0.0
+            return was_running
+
+    def _start_phase(self, phase: str, minutes: float):
+        seconds = max(1.0, minutes * 60.0)
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+            self._phase = phase
+            self._ends_at = time.monotonic() + seconds
+            timer = threading.Timer(seconds, self._on_phase_done, args=(phase,))
+            timer.daemon = True
+            self._timer = timer
+            timer.start()
+
+    def _on_phase_done(self, finished_phase: str):
+        with self._lock:
+            if self._phase != finished_phase:
+                return
+            self._timer = None
+            self._phase = None
+            self._ends_at = 0.0
+
+        if finished_phase == "work":
+            if self.get_setting("auto_break", True):
+                brk = self._minutes_setting("break_minutes", 5)
+                self._start_phase("break", brk)
+                BulletinHelper.show_success(f"Pomodoro complete! Break started ({brk:g} min).")
+            else:
+                BulletinHelper.show_success("Pomodoro focus session complete! Time for a break.")
+        else:
+            BulletinHelper.show_info("Break finished! Ready for the next Pomodoro.")
+
+    def _status_text(self) -> str:
+        with self._lock:
+            if self._phase is None:
+                return "No active Pomodoro session."
+            rem = max(0, int(self._ends_at - time.monotonic()))
+            mins, secs = divmod(rem, 60)
+            label = "Focus" if self._phase == "work" else "Break"
+            return f"Pomodoro ({label}): {mins}m {secs:02d}s remaining"
+
+    def _on_drawer_click(self, ctx: dict):
+        with self._lock:
+            running = self._phase is not None
+        if running:
+            status = self._status_text()
+            self._cancel_timer()
+            BulletinHelper.show_info(f"Stopped — {status}")
+        else:
+            work = self._minutes_setting("work_minutes", 25)
+            self._start_phase("work", work)
+            BulletinHelper.show_success(f"Pomodoro started: {work:g} min focus")
+
+    def on_send_message_hook(self, account, params):
+        text = getattr(params, "message", None)
+        if not isinstance(text, str):
+            return HookResult()
+
+        stripped = text.strip()
+        low = stripped.lower()
+        if low != ".pomo" and not low.startswith(".pomo "):
+            return HookResult()
+
+        arg = stripped[5:].strip().lower()
+        if arg in ("stop", "cancel", "off"):
+            if self._cancel_timer():
+                BulletinHelper.show_info("Pomodoro timer stopped.")
+            else:
+                BulletinHelper.show_info("No active Pomodoro timer.")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        if arg in ("status", "time", "left"):
+            BulletinHelper.show_info(self._status_text())
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        if arg:
+            try:
+                minutes = float(arg.rstrip("m"))
+                if not (0.5 <= minutes <= 240.0):
+                    raise ValueError
+            except ValueError:
+                BulletinHelper.show_error("Usage: .pomo [0.5-240] | .pomo status | .pomo stop")
+                return HookResult(strategy=HookStrategy.CANCEL)
+        else:
+            minutes = self._minutes_setting("work_minutes", 25)
+
+        self._start_phase("work", minutes)
+        BulletinHelper.show_success(f"Pomodoro started: {minutes:g} min focus")
+        return HookResult(strategy=HookStrategy.CANCEL)

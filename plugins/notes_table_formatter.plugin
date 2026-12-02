@@ -1,0 +1,260 @@
+"""Format and align Markdown pipe tables in selection or entire note."""
+
+import re
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Selector, Switch
+import xogram_notes
+
+__id__ = "xogram_notes_table_fmt"
+__name__ = "Notes: Table Formatter"
+__description__ = "Format and column-align Markdown pipe tables (| ... |) in the selection or entire note."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_MIN_WIDTH_OPTIONS = [3, 5, 8]
+_SEP_CELL_RE = re.compile(r"^:?-{2,}:?$")
+_NUMBER_RE = re.compile(r"^[+-]?(?:\d+(?:[.,]\d+)?|\d{1,3}(?:,\d{3})+)(?:%|px|ms|s|kb|mb|gb)?$", re.IGNORECASE)
+_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+
+
+def _split_row(line: str) -> list:
+    """Split a Markdown table row into stripped cell strings, honoring escaped pipes."""
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|") and not s.endswith("\\|"):
+        s = s[:-1]
+
+    cells = []
+    buf = []
+    escaped = False
+    for ch in s:
+        if escaped:
+            buf.append(ch)
+            escaped = False
+        elif ch == "\\":
+            buf.append(ch)
+            escaped = True
+        elif ch == "|":
+            cells.append("".join(buf).strip())
+            buf = []
+        else:
+            buf.append(ch)
+    cells.append("".join(buf).strip())
+    return cells
+
+
+def _is_separator_row(line: str) -> bool:
+    if "|" not in line:
+        return False
+    cells = _split_row(line)
+    return bool(cells) and all(bool(_SEP_CELL_RE.match(c.replace(" ", ""))) for c in cells)
+
+
+def _parse_alignment(cell: str) -> str:
+    c = cell.replace(" ", "")
+    left = c.startswith(":")
+    right = c.endswith(":")
+    if left and right:
+        return "center"
+    if right:
+        return "right"
+    if left:
+        return "left"
+    return "default"
+
+
+def _format_cell(text: str, width: int, align: str) -> str:
+    pad = max(0, width - len(text))
+    if align == "right":
+        return (" " * pad) + text
+    if align == "center":
+        left_pad = pad // 2
+        right_pad = pad - left_pad
+        return (" " * left_pad) + text + (" " * right_pad)
+    return text + (" " * pad)
+
+
+def _format_separator(width: int, align: str) -> str:
+    if align == "center":
+        return ":" + ("-" * max(1, width - 2)) + ":"
+    if align == "right":
+        return ("-" * max(2, width - 1)) + ":"
+    if align == "left":
+        return ":" + ("-" * max(2, width - 1))
+    return "-" * max(3, width)
+
+
+def _format_table_block(
+    raw_lines: list,
+    min_width: int,
+    add_padding: bool,
+    auto_right_numbers: bool,
+) -> list:
+    header = _split_row(raw_lines[0])
+    sep_cells = _split_row(raw_lines[1])
+    body_rows = [_split_row(ln) for ln in raw_lines[2:]]
+
+    col_count = max(
+        len(header),
+        len(sep_cells),
+        *(len(r) for r in body_rows) if body_rows else [0],
+    )
+
+    def _pad_row(row):
+        return row + [""] * (col_count - len(row))
+
+    header = _pad_row(header)
+    sep_cells = _pad_row(sep_cells)
+    body_rows = [_pad_row(r) for r in body_rows]
+
+    aligns = [_parse_alignment(c) if _SEP_CELL_RE.match(c.replace(" ", "")) else "default" for c in sep_cells]
+
+    if auto_right_numbers and body_rows:
+        for col in range(col_count):
+            if aligns[col] == "default":
+                non_empty = [r[col] for r in body_rows if r[col]]
+                if non_empty and all(_NUMBER_RE.match(v) for v in non_empty):
+                    aligns[col] = "right"
+
+    widths = [min_width] * col_count
+    for col in range(col_count):
+        widths[col] = max(widths[col], len(header[col]))
+        for row in body_rows:
+            widths[col] = max(widths[col], len(row[col]))
+
+    sp = " " if add_padding else ""
+
+    def _render_row(cells):
+        formatted = [_format_cell(cells[c], widths[c], aligns[c]) for c in range(col_count)]
+        return "|" + "|".join(f"{sp}{val}{sp}" for val in formatted) + "|"
+
+    sep_rendered = (
+        "|"
+        + "|".join(f"{sp}{_format_separator(widths[c], aligns[c])}{sp}" for c in range(col_count))
+        + "|"
+    )
+
+    result = [_render_row(header), sep_rendered]
+    for row in body_rows:
+        result.append(_render_row(row))
+    return result
+
+
+def _format_all_tables(text: str, min_width: int, add_padding: bool, auto_right_numbers: bool):
+    lines = text.splitlines()
+    out = []
+    i = 0
+    n = len(lines)
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    tables_count = 0
+
+    while i < n:
+        line = lines[i]
+        fence_m = _FENCE_RE.match(line)
+        if fence_m:
+            marker = fence_m.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_char = marker[0]
+                fence_len = len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len:
+                in_fence = False
+            out.append(line)
+            i += 1
+            continue
+
+        if not in_fence and i + 1 < n and "|" in line and _is_separator_row(lines[i + 1]):
+            indent = line[: len(line) - len(line.lstrip(" \t"))]
+            block = [line, lines[i + 1]]
+            i += 2
+            while i < n and "|" in lines[i] and lines[i].strip():
+                block.append(lines[i])
+                i += 1
+            formatted = _format_table_block(block, min_width, add_padding, auto_right_numbers)
+            out.extend(indent + row for row in formatted)
+            tables_count += 1
+        else:
+            out.append(line)
+            i += 1
+
+    trailing_nl = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing_nl, tables_count
+
+
+class NotesTableFormatterPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.NOTES_MENU,
+                text="Format Markdown Tables",
+                on_click=self.run,
+            )
+        )
+
+    def on_plugin_unload(self):
+        if getattr(self, "_menu_id", None):
+            self.remove_menu_item(self._menu_id)
+
+    def create_settings(self):
+        return [
+            Header(text="Table Formatter"),
+            Selector(
+                key="min_width",
+                text="Minimum column width",
+                default=0,
+                items=[f"{w} chars" for w in _MIN_WIDTH_OPTIONS],
+            ),
+            Switch(
+                key="cell_padding",
+                text="Pad cells with spaces",
+                default=True,
+                subtext="Use '| cell |' instead of compact '|cell|'",
+            ),
+            Switch(
+                key="auto_right_numbers",
+                text="Auto right-align numeric columns",
+                default=False,
+                subtext="Automatically apply ---: to columns containing only numbers",
+            ),
+            Divider(text="Formats selected table if text is selected, or all tables in the note."),
+        ]
+
+    def run(self, ctx: dict):
+        state = xogram_notes.current()
+        selection = ctx.get("selection") if ctx.get("selection") is not None else state.get("selection", "")
+        full_text = ctx.get("text") if ctx.get("text") is not None else state.get("text", "")
+
+        use_selection = bool(selection)
+        target = selection if use_selection else full_text
+        if not target:
+            BulletinHelper.show_error("Open a note containing a Markdown table first")
+            return
+
+        w_idx = int(self.get_setting("min_width", 0) or 0)
+        min_width = _MIN_WIDTH_OPTIONS[w_idx] if 0 <= w_idx < len(_MIN_WIDTH_OPTIONS) else 3
+        add_padding = bool(self.get_setting("cell_padding", True))
+        auto_right = bool(self.get_setting("auto_right_numbers", False))
+
+        formatted, count = _format_all_tables(target, min_width, add_padding, auto_right)
+        if count == 0:
+            BulletinHelper.show_info("No Markdown pipe tables found")
+            return
+
+        if formatted == target:
+            BulletinHelper.show_info(f"{count} table(s) already neatly formatted")
+            return
+
+        ok = (
+            xogram_notes.replace_selection(formatted)
+            if use_selection
+            else xogram_notes.set_text(formatted)
+        )
+        if ok:
+            BulletinHelper.show_success(f"Formatted {count} Markdown table(s)")
+        else:
+            BulletinHelper.show_error("Could not update note text")

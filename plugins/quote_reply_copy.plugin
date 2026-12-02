@@ -1,0 +1,112 @@
+"""Quote Reply Copy — format a message as a Markdown quote and insert it into the active xogram Note."""
+
+from __future__ import annotations
+
+import datetime
+
+import xogram_notes
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Switch
+
+__id__ = "xogram_quote_copy"
+__name__ = "Quote to Active Note"
+__description__ = "Context menu action to format a message as a Markdown quote and insert it into the active xogram Note."
+__author__ = "xogram"
+__version__ = "1.0"
+
+
+def _extract_message(ctx: dict):
+    msg = ctx.get("message")
+    text = ""
+    msg_date = 0
+    msg_id = 0
+    if msg is not None:
+        text = getattr(msg, "messageText", "") or ""
+        owner = getattr(msg, "messageOwner", None)
+        if owner is not None:
+            if not text:
+                text = getattr(owner, "message", "") or ""
+            msg_date = int(getattr(owner, "date", 0) or 0)
+            msg_id = int(getattr(owner, "id", 0) or 0)
+    if not text and isinstance(ctx.get("text"), str):
+        text = ctx["text"]
+    return text, msg_date, msg_id
+
+
+class QuoteToNotePlugin(BasePlugin):
+    def __init__(self):
+        super().__init__()
+        self._menu_id = None
+
+    def on_plugin_load(self):
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.MESSAGE_CONTEXT_MENU,
+                text="Quote to active note",
+                on_click=self._on_quote,
+                item_id="xogram_quote_copy_insert",
+            )
+        )
+
+    def on_plugin_unload(self):
+        if self._menu_id:
+            self.remove_menu_item(self._menu_id)
+            self._menu_id = None
+
+    def create_settings(self):
+        return [
+            Header(text="Quote to Active Note"),
+            Switch(
+                key="include_timestamp",
+                text="Include message timestamp footer",
+                default=True,
+                subtext="Append a subtle attribution line (date and message id) below the quote.",
+            ),
+            Switch(
+                key="surrounding_newlines",
+                text="Add blank line after quote",
+                default=True,
+                subtext="Keeps consecutive inserted quotes neatly separated in Markdown.",
+            ),
+            Divider(text="Inserts at the cursor of the currently open xogram Note."),
+        ]
+
+    def _on_quote(self, ctx: dict):
+        text, msg_date, msg_id = _extract_message(ctx)
+        if not text.strip():
+            BulletinHelper.show_info("Selected message has no text to quote.")
+            return
+
+        quoted_lines = [f"> {line}" if line else ">" for line in text.splitlines()]
+        if self.get_setting("include_timestamp", True):
+            dt = (
+                datetime.datetime.fromtimestamp(msg_date)
+                if msg_date > 0
+                else datetime.datetime.now()
+            )
+            meta = dt.strftime("%Y-%m-%d %H:%M")
+            if msg_id:
+                meta += f" · #{msg_id}"
+            quoted_lines.append(f"> — *{meta}*")
+
+        block = "\n".join(quoted_lines)
+        if self.get_setting("surrounding_newlines", True):
+            block += "\n\n"
+
+        inserted = False
+        try:
+            if xogram_notes.current().get("path"):
+                inserted = bool(xogram_notes.insert(block))
+        except Exception as exc:
+            self.logger.warning("xogram_notes.insert failed: %s", exc)
+            inserted = False
+
+        if inserted:
+            title = xogram_notes.current().get("title") or xogram_notes.current().get("path") or "note"
+            BulletinHelper.show_success(f"Inserted quote into {title}")
+        else:
+            preview = " ".join(text.split())
+            if len(preview) > 70:
+                preview = preview[:67] + "..."
+            BulletinHelper.show_info(f"No open note to insert into. Quote: \"{preview}\"")

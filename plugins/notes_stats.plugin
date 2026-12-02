@@ -1,0 +1,114 @@
+"""Show detailed statistics for the currently open note or selection."""
+
+import math
+import re
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Selector, Switch
+import xogram_notes
+
+__id__ = "xogram_notes_stats"
+__name__ = "Notes: Statistics"
+__description__ = "Display word count, chars, headings, open/done tasks, #tags, [[wikilinks]], and reading time."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_WPM_OPTIONS = [150, 200, 250, 300]
+_WORD_RE = re.compile(r"[^\W_]+(?:['’-][^\W_]+)*", re.UNICODE)
+_HEADING_RE = re.compile(r"^#{1,6}\s+\S", re.MULTILINE)
+_OPEN_TASK_RE = re.compile(r"^[ \t]*(?:[-*+]|\d+\.)\s+\[ \]", re.MULTILINE)
+_DONE_TASK_RE = re.compile(r"^[ \t]*(?:[-*+]|\d+\.)\s+\[[xX]\]", re.MULTILINE)
+_TAG_RE = re.compile(r"(?<![A-Za-z0-9_/#&])#([A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё0-9_/-]*)")
+_WIKILINK_RE = re.compile(r"\[\[([^\[\]]+)\]\]")
+_FENCED_BLOCK_RE = re.compile(r"(?m)^(`{3,}|~{3,}).*?^\1[ \t]*$", re.DOTALL)
+_INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
+
+
+def _strip_frontmatter(text: str) -> str:
+    if text.startswith("---\n") or text.startswith("---\r\n"):
+        end = re.search(r"\r?\n(?:---|\.\.\.)\r?\n", text[3:])
+        if end:
+            return text[3 + end.end():]
+    return text
+
+
+class NotesStatsPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.NOTES_MENU,
+                text="Note Statistics",
+                on_click=self.run,
+            )
+        )
+
+    def on_plugin_unload(self):
+        if getattr(self, "_menu_id", None):
+            self.remove_menu_item(self._menu_id)
+
+    def create_settings(self):
+        return [
+            Header(text="Note Statistics"),
+            Selector(
+                key="wpm",
+                text="Reading speed",
+                default=1,
+                items=[f"{w} words/min" for w in _WPM_OPTIONS],
+            ),
+            Switch(
+                key="prefer_selection",
+                text="Analyze selection when text is highlighted",
+                default=True,
+                subtext="Show stats for the selected fragment instead of the entire note",
+            ),
+            Switch(
+                key="show_no_spaces",
+                text="Show character count without spaces",
+                default=False,
+            ),
+            Divider(text="Counts words, characters, headings, tasks, #tags, [[wikilinks]], and reading time."),
+        ]
+
+    def run(self, ctx: dict):
+        state = xogram_notes.current()
+        selection = ctx.get("selection") if ctx.get("selection") is not None else state.get("selection", "")
+        full_text = ctx.get("text") if ctx.get("text") is not None else state.get("text", "")
+        title = ctx.get("title") or state.get("title") or "Note"
+
+        use_selection = bool(self.get_setting("prefer_selection", True)) and bool(selection)
+        raw = selection if use_selection else full_text
+        if not raw:
+            BulletinHelper.show_info("Note is empty")
+            return
+
+        body = _strip_frontmatter(raw) if not use_selection else raw
+        no_code = _INLINE_CODE_RE.sub("", _FENCED_BLOCK_RE.sub("", body))
+
+        words = _WORD_RE.findall(body)
+        word_count = len(words)
+        char_count = len(raw)
+        chars_no_spaces = len(re.sub(r"\s+", "", raw))
+        headings = len(_HEADING_RE.findall(no_code))
+        open_tasks = len(_OPEN_TASK_RE.findall(no_code))
+        done_tasks = len(_DONE_TASK_RE.findall(no_code))
+        tags = set(_TAG_RE.findall(no_code))
+        wikilinks = _WIKILINK_RE.findall(no_code)
+
+        wpm_idx = int(self.get_setting("wpm", 1) or 0)
+        wpm = _WPM_OPTIONS[wpm_idx] if 0 <= wpm_idx < len(_WPM_OPTIONS) else 200
+        read_min = max(1, math.ceil(word_count / wpm)) if word_count > 0 else 0
+
+        scope = "Selection" if use_selection else title
+        char_part = (
+            f"{char_count} chars ({chars_no_spaces} non-space)"
+            if bool(self.get_setting("show_no_spaces", False))
+            else f"{char_count} chars"
+        )
+
+        summary = (
+            f"{scope}: {word_count} words, {char_part} (~{read_min} min read)\n"
+            f"Headings: {headings} | Tasks: {open_tasks} open / {done_tasks} done | "
+            f"Tags: {len(tags)} | Links: {len(wikilinks)}"
+        )
+        BulletinHelper.show_info(summary)

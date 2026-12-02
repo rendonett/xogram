@@ -1,0 +1,161 @@
+"""Unix file permissions (chmod) octal <-> symbolic converter (.chmod)."""
+
+from __future__ import annotations
+
+import re
+from typing import Any, List, Tuple
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import RawEntity, TLEntityType, u16len
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Switch
+
+__id__ = "xogram_chmod_calc"
+__name__ = "Chmod Calculator"
+__description__ = "Converts Unix chmod modes between octal (755) and symbolic (rwxr-xr-x) (.chmod)"
+__author__ = "xogram"
+__version__ = "1.0"
+
+_OCTAL_RE = re.compile(r"^[0-7]{3,4}$")
+_SYM_RE = re.compile(r"^[-dlcbps]?([r-][w-][xsS-][r-][w-][xsS-][r-][w-][xtT-])$")
+
+
+def _digit_to_words(digit: int) -> str:
+    perms = []
+    if digit & 4:
+        perms.append("read")
+    if digit & 2:
+        perms.append("write")
+    if digit & 1:
+        perms.append("execute")
+    return ", ".join(perms) if perms else "none"
+
+
+def _octal_to_symbolic(special: int, owner: int, group: int, other: int) -> str:
+    def _triplet(d: int, sp_bit: bool, sp_char: str) -> str:
+        r = "r" if (d & 4) else "-"
+        w = "w" if (d & 2) else "-"
+        has_x = bool(d & 1)
+        if sp_bit:
+            x = sp_char if has_x else sp_char.upper()
+        else:
+            x = "x" if has_x else "-"
+        return r + w + x
+
+    return (
+        _triplet(owner, bool(special & 4), "s")
+        + _triplet(group, bool(special & 2), "s")
+        + _triplet(other, bool(special & 1), "t")
+    )
+
+
+def _symbolic_to_digits(sym: str) -> Tuple[int, int, int, int]:
+    special = 0
+    digits = []
+    for idx, (chunk, sp_flag, sp_char) in enumerate(
+        ((sym[0:3], 4, "s"), (sym[3:6], 2, "s"), (sym[6:9], 1, "t"))
+    ):
+        val = 0
+        if chunk[0] == "r":
+            val |= 4
+        if chunk[1] == "w":
+            val |= 2
+        third = chunk[2]
+        if third == "x":
+            val |= 1
+        elif third == sp_char:
+            val |= 1
+            special |= sp_flag
+        elif third == sp_char.upper():
+            special |= sp_flag
+        digits.append(val)
+    return special, digits[0], digits[1], digits[2]
+
+
+def _parse_chmod(raw: str) -> Tuple[int, int, int, int]:
+    s = raw.strip()
+    if _OCTAL_RE.match(s):
+        padded = s.zfill(4)
+        return int(padded[0]), int(padded[1]), int(padded[2]), int(padded[3])
+
+    m = _SYM_RE.match(s)
+    if m:
+        return _symbolic_to_digits(m.group(1))
+
+    raise ValueError("Expected 3–4 octal digits (e.g. 755, 0644) or symbolic (e.g. rwxr-xr-x)")
+
+
+class ChmodCalcPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Chmod Calculator (.chmod)"),
+            Switch(
+                key="show_breakdown",
+                text="Show Owner / Group / Other breakdown",
+                default=True,
+            ),
+            Switch(
+                key="monospace",
+                text="Format output as monospace block",
+                default=True,
+            ),
+            Divider(text="Examples: .chmod 755 | .chmod 4755 | .chmod rwxr-x---"),
+        ]
+
+    def on_send_message_hook(self, account: int, params: Any) -> HookResult:
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        text = params.message.strip()
+        if not (text == ".chmod" or text.startswith(".chmod ")):
+            return HookResult()
+
+        arg = text[6:].strip()
+        if not arg:
+            BulletinHelper.show_error("Usage: .chmod <755 | rwxr-xr-x>")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        try:
+            sp, u, g, o = _parse_chmod(arg)
+        except ValueError as exc:
+            BulletinHelper.show_error(str(exc))
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        octal_full = f"{sp}{u}{g}{o}"
+        octal_short = octal_full if sp else f"{u}{g}{o}"
+        sym = _octal_to_symbolic(sp, u, g, o)
+
+        lines: List[str] = [
+            f"Octal    : {octal_full} (chmod {octal_short})",
+            f"Symbolic : {sym}",
+        ]
+        if sp:
+            sp_names = []
+            if sp & 4:
+                sp_names.append("SUID (4)")
+            if sp & 2:
+                sp_names.append("SGID (2)")
+            if sp & 1:
+                sp_names.append("Sticky (1)")
+            lines.append(f"Special  : {', '.join(sp_names)}")
+
+        if bool(self.get_setting("show_breakdown", True)):
+            lines.append(f"Owner (u): {sym[0:3]} ({u}) — {_digit_to_words(u)}")
+            lines.append(f"Group (g): {sym[3:6]} ({g}) — {_digit_to_words(g)}")
+            lines.append(f"Other (o): {sym[6:9]} ({o}) — {_digit_to_words(o)}")
+
+        out = "\n".join(lines)
+        params.message = out
+        if bool(self.get_setting("monospace", True)):
+            params.entities = [
+                RawEntity(TLEntityType.PRE, 0, u16len(out), language="").to_tlrpc_object()
+            ]
+        else:
+            params.entities = []
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

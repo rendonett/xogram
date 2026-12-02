@@ -1,0 +1,109 @@
+"""Add Unicode combining diacritics (Zalgo effect) with configurable intensity."""
+
+from __future__ import annotations
+
+import random
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Divider, Header, Input, Selector, Switch
+
+__id__ = "xogram_zalgo"
+__name__ = "Zalgo Text"
+__description__ = "Adds Unicode combining diacritics with .zalgo <text> at Low, Medium, or High intensity."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_ZALGO_UP = [
+    "\u030d", "\u030e", "\u0304", "\u0305", "\u033f", "\u0311", "\u0306", "\u0310",
+    "\u0352", "\u0357", "\u0351", "\u0307", "\u0308", "\u030a", "\u0342", "\u0343",
+    "\u0344", "\u034a", "\u034b", "\u034c", "\u0303", "\u0302", "\u030c", "\u0350",
+    "\u0300", "\u0301", "\u030b", "\u030f", "\u0312", "\u0313", "\u0314", "\u033d",
+    "\u0309", "\u0363", "\u0364", "\u0365", "\u0366", "\u0367", "\u0368", "\u0369",
+    "\u036a", "\u036b", "\u036c", "\u036d", "\u036e", "\u036f", "\u033e", "\u035b",
+]
+
+_ZALGO_MID = [
+    "\u0315", "\u031b", "\u0340", "\u0341", "\u0358", "\u0321", "\u0322", "\u0327",
+    "\u0328", "\u0334", "\u0335", "\u0336", "\u034f", "\u035c", "\u035d", "\u035e",
+    "\u035f", "\u0360", "\u0362", "\u0338", "\u0337", "\u0361",
+]
+
+_ZALGO_DOWN = [
+    "\u0316", "\u0317", "\u0318", "\u0319", "\u031c", "\u031d", "\u031e", "\u031f",
+    "\u0320", "\u0324", "\u0325", "\u0326", "\u0329", "\u032a", "\u032b", "\u032c",
+    "\u032d", "\u032e", "\u032f", "\u0330", "\u0331", "\u0332", "\u0333", "\u0339",
+    "\u033a", "\u033b", "\u033c", "\u0345", "\u0347", "\u0348", "\u0349", "\u034d",
+    "\u034e", "\u0353", "\u0354", "\u0355", "\u0356", "\u0359", "\u035a", "\u0323",
+]
+
+# (up_range, mid_range, down_range) per intensity preset
+_PRESETS = [
+    ((0, 2), (0, 1), (0, 2)),  # Low
+    ((1, 4), (0, 2), (1, 4)),  # Medium
+    ((3, 8), (1, 3), (3, 8)),  # High
+]
+
+
+def _zalgoify(text: str, intensity: int, up: bool, mid: bool, down: bool) -> str:
+    up_rng, mid_rng, down_rng = _PRESETS[intensity % len(_PRESETS)]
+    out = []
+    for ch in text:
+        out.append(ch)
+        if ch.isspace():
+            continue
+        if up:
+            out.extend(random.choices(_ZALGO_UP, k=random.randint(*up_rng)))
+        if mid:
+            out.extend(random.choices(_ZALGO_MID, k=random.randint(*mid_rng)))
+        if down:
+            out.extend(random.choices(_ZALGO_DOWN, k=random.randint(*down_rng)))
+    return "".join(out)
+
+
+class ZalgoTextPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Zalgo Text"),
+            Input(
+                key="command",
+                text="Command prefix",
+                default=".zalgo",
+                subtext="Usage: .zalgo he comes",
+            ),
+            Selector(
+                key="intensity",
+                text="Glitch intensity",
+                default=1,
+                items=["Low", "Medium", "High"],
+            ),
+            Divider(text="Diacritic Zones"),
+            Switch(key="marks_up", text="Marks above characters", default=True),
+            Switch(key="marks_mid", text="Marks through characters", default=True),
+            Switch(key="marks_down", text="Marks below characters", default=True),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        msg = params.message
+        cmd = (self.get_setting("command", ".zalgo") or ".zalgo").strip()
+        if not cmd or not (msg.startswith(cmd + " ") or msg.startswith(cmd + "\n")):
+            return HookResult()
+
+        body = msg[len(cmd) + 1:]
+        if not body:
+            return HookResult()
+
+        intensity = int(self.get_setting("intensity", 1) or 0)
+        up = bool(self.get_setting("marks_up", True))
+        mid = bool(self.get_setting("marks_mid", True))
+        down = bool(self.get_setting("marks_down", True))
+        if not (up or mid or down):
+            up = True
+
+        params.message = _zalgoify(body, intensity, up, mid, down)
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

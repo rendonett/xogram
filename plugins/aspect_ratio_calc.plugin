@@ -1,0 +1,111 @@
+"""Aspect ratio, megapixels, and proportional resolution calculator (.aspect)."""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Any
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Switch
+
+__id__ = "xogram_aspect_calc"
+__name__ = "Aspect Ratio Calc"
+__description__ = "Computes aspect ratio, megapixels, and scaled dimensions via .aspect"
+__author__ = "xogram"
+__version__ = "1.0"
+
+_DIM_RE = re.compile(r"^(\d+)\s*[x×*:]\s*(\d+)$", re.IGNORECASE)
+_SCALE_RE = re.compile(r"^([wh])\s*=\s*(\d+)$", re.IGNORECASE)
+
+
+def _round_dim(val: float, force_even: bool) -> int:
+    if force_even:
+        return max(2, int(round(val / 2.0)) * 2)
+    return max(1, int(round(val)))
+
+
+class AspectRatioCalcPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Aspect Ratio Calc (.aspect)"),
+            Switch(
+                key="show_megapixels",
+                text="Show megapixels & pixel count",
+                default=True,
+            ),
+            Switch(
+                key="even_rounding",
+                text="Round scaled dimensions to even numbers",
+                subtext="Useful for H.264/H.265/VP9 video encoding (mod2)",
+                default=False,
+            ),
+            Divider(text="Examples: .aspect 1920x1080 | .aspect 1920x1080 w=1280 | .aspect 2560x1080 h=720"),
+        ]
+
+    def on_send_message_hook(self, account: int, params: Any) -> HookResult:
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        text = params.message.strip()
+        if not (text == ".aspect" or text.startswith(".aspect ")):
+            return HookResult()
+
+        parts = text.split()[1:]
+        if not parts or len(parts) > 2:
+            BulletinHelper.show_error("Usage: .aspect <W>x<H> [w=<N>|h=<N>]")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        m_dim = _DIM_RE.match(parts[0])
+        if not m_dim:
+            BulletinHelper.show_error("Invalid dimensions (use e.g. 1920x1080)")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        w, h = int(m_dim.group(1)), int(m_dim.group(2))
+        if w <= 0 or h <= 0:
+            BulletinHelper.show_error("Width and height must be positive integers")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        g = math.gcd(w, h)
+        rw, rh = w // g, h // g
+        dec_ratio = w / h
+        orientation = "Square" if w == h else ("Landscape" if w > h else "Portrait")
+
+        lines = [
+            f"Resolution : {w}×{h} ({orientation})",
+            f"Ratio      : {rw}:{rh} ({dec_ratio:.3f}:1)",
+        ]
+        if bool(self.get_setting("show_megapixels", True)):
+            px = w * h
+            lines.append(f"Pixels     : {px / 1_000_000:.2f} MP ({px:,} px)")
+
+        if len(parts) == 2:
+            m_scale = _SCALE_RE.match(parts[1])
+            if not m_scale:
+                BulletinHelper.show_error("Scale parameter must be w=<N> or h=<N>")
+                return HookResult(strategy=HookStrategy.CANCEL)
+            axis = m_scale.group(1).lower()
+            target = int(m_scale.group(2))
+            if target <= 0:
+                BulletinHelper.show_error("Target dimension must be positive")
+                return HookResult(strategy=HookStrategy.CANCEL)
+            even = bool(self.get_setting("even_rounding", False))
+            if axis == "w":
+                new_w = target
+                new_h = _round_dim(target * h / w, even)
+            else:
+                new_h = target
+                new_w = _round_dim(target * w / h, even)
+            scale_pct = (new_w / w) * 100.0
+            lines.append(f"Scaled     : {new_w}×{new_h} ({scale_pct:.1f}%)")
+
+        params.message = "\n".join(lines)
+        params.entities = []
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

@@ -1,0 +1,122 @@
+"""Quick Snippets — expand .1..5 shortcuts into reusable quick-reply templates."""
+
+from __future__ import annotations
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import u16len
+from ui.settings import Divider, Header, Input, Switch
+
+__id__ = "xogram_quick_snippets"
+__name__ = "Quick Snippets"
+__description__ = "Expand .1 to .5 shortcuts (or a custom prefix) into configurable quick-reply templates."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_DEFAULT_SNIPPETS = (
+    ("snippet_1", "Snippet 1", "On my way!"),
+    ("snippet_2", "Snippet 2", "Give me 5 minutes."),
+    ("snippet_3", "Snippet 3", "Sounds good, thanks!"),
+    ("snippet_4", "Snippet 4", "I'll get back to you shortly."),
+    ("snippet_5", "Snippet 5", ""),
+)
+
+
+def _shift_entities(entities, delta: int):
+    if not entities or delta == 0:
+        return entities
+    updated = []
+    for ent in entities:
+        offset = getattr(ent, "offset", 0)
+        length = getattr(ent, "length", 0)
+        new_offset = offset + delta
+        if new_offset < 0:
+            trim = -new_offset
+            if length <= trim:
+                continue
+            ent.offset = 0
+            ent.length = length - trim
+        else:
+            ent.offset = new_offset
+        updated.append(ent)
+    return updated
+
+
+class QuickSnippetsPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        items = [
+            Header(text="Quick Snippets"),
+            Switch(
+                key="enabled",
+                text="Enable quick snippets",
+                default=True,
+                subtext="Replace trigger commands like .1 through .5 before sending.",
+            ),
+            Input(
+                key="prefix",
+                text="Trigger prefix",
+                default=".",
+                subtext="Character(s) before 1-5 (e.g. '.' for .1, '/' for /1).",
+            ),
+            Switch(
+                key="append_extra",
+                text="Keep text after trigger",
+                default=True,
+                subtext="If you type '.1 see you soon', append extra text or fill {arg} placeholder.",
+            ),
+            Divider(text="Templates (use {arg} to insert trailing text)"),
+        ]
+        for key, label, default_val in _DEFAULT_SNIPPETS:
+            items.append(Input(key=key, text=label, default=default_val))
+        return items
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+
+        text = getattr(params, "message", None)
+        if not isinstance(text, str) or not text:
+            return HookResult()
+
+        prefix = (self.get_setting("prefix", ".") or ".").strip()
+        if not prefix or not text.startswith(prefix):
+            return HookResult()
+
+        rest = text[len(prefix):]
+        if not rest or rest[0] not in "12345":
+            return HookResult()
+
+        slot = rest[0]
+        after = rest[1:]
+        if after and not after[0].isspace():
+            return HookResult()
+
+        default_val = _DEFAULT_SNIPPETS[int(slot) - 1][2]
+        template = self.get_setting(f"snippet_{slot}", default_val) or ""
+        if not template:
+            return HookResult()
+
+        extra = after.lstrip()
+        if extra and not self.get_setting("append_extra", True):
+            return HookResult()
+
+        if "{arg}" in template:
+            new_text = template.replace("{arg}", extra)
+            params.entities = []
+        elif extra:
+            lead_removed = len(text) - len(extra)
+            inserted = template + " "
+            delta = u16len(inserted) - u16len(text[:lead_removed])
+            new_text = inserted + extra
+            params.entities = _shift_entities(getattr(params, "entities", None), delta)
+        else:
+            new_text = template
+            params.entities = []
+
+        params.message = new_text
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

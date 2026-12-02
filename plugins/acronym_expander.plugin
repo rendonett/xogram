@@ -1,0 +1,131 @@
+"""Expand shorthand snippets like ;shrug, ;lenny, ;check, ;warn, plus custom rules."""
+
+from __future__ import annotations
+
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Divider, Header, Input, Switch
+
+__id__ = "xogram_acronym_expander"
+__name__ = "Acronym & Snippet Expander"
+__description__ = "Expands ;shrug, ;lenny, ;check, ;warn, and user-defined custom rules in outgoing messages."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_BUILTIN_RULES = {
+    ";shrug": r"¯\_(ツ)_/¯",
+    ";lenny": "( ͡° ͜ʖ ͡°)",
+    ";check": "✅",
+    ";warn": "⚠️",
+    ";cross": "❌",
+    ";tableflip": "(╯°□°)╯︵ ┻━┻",
+    ";unflip": "┬─┬ノ( º _ ºノ)",
+    ";disapprove": "ಠ_ಠ",
+    ";sparkle": "✨",
+    ";star": "★",
+}
+
+_CODE_RE = re.compile(r"(```[\s\S]*?```|`[^`\n]+`)")
+
+
+def _parse_custom_rules(raw: str) -> dict[str, str]:
+    rules: dict[str, str] = {}
+    if not raw:
+        return rules
+    for entry in raw.split(";"):
+        entry = entry.strip()
+        if not entry or "=" not in entry:
+            continue
+        key, val = entry.split("=", 1)
+        key = key.strip()
+        if key:
+            rules[key] = val.strip()
+    return rules
+
+
+def _apply_rules(text: str, rules: dict[str, str], case_insensitive: bool) -> str:
+    if not rules:
+        return text
+    # Sort longest keys first so overlapping prefixes resolve cleanly.
+    sorted_keys = sorted(rules.keys(), key=len, reverse=True)
+    lookup = {k.lower(): v for k, v in rules.items()} if case_insensitive else rules
+    flags = re.IGNORECASE if case_insensitive else 0
+    pattern = re.compile("|".join(re.escape(k) for k in sorted_keys), flags=flags)
+
+    def _repl(m: re.Match) -> str:
+        token = m.group(0)
+        return lookup[token.lower()] if case_insensitive else lookup[token]
+
+    return pattern.sub(_repl, text)
+
+
+class AcronymExpanderPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Acronym & Snippet Expander"),
+            Switch(
+                key="enabled",
+                text="Enable snippet expansion",
+                default=True,
+                subtext="Replaces shorthand triggers before sending",
+            ),
+            Switch(
+                key="builtin_enabled",
+                text="Enable built-in shortcuts",
+                default=True,
+                subtext=";shrug  ;lenny  ;check  ;warn  ;cross  ;tableflip  ;unflip  ;disapprove  ;sparkle  ;star",
+            ),
+            Divider(text="Custom Rules"),
+            Input(
+                key="custom_rules",
+                text="Custom rules (key=value;key2=value2)",
+                default=":gm=Good morning! ☀️;:brb=Be right back",
+                subtext="Separate multiple rules with semicolons (avoid ';' inside custom keys)",
+            ),
+            Switch(
+                key="case_insensitive",
+                text="Case-insensitive trigger matching",
+                default=True,
+            ),
+            Switch(
+                key="skip_code",
+                text="Skip code blocks",
+                default=True,
+                subtext="Does not expand triggers inside `inline` or ```fenced``` code",
+            ),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        rules: dict[str, str] = {}
+        if self.get_setting("builtin_enabled", True):
+            rules.update(_BUILTIN_RULES)
+        custom_raw = self.get_setting("custom_rules", "") or ""
+        rules.update(_parse_custom_rules(custom_raw))
+        if not rules:
+            return HookResult()
+
+        msg = params.message
+        case_insensitive = bool(self.get_setting("case_insensitive", True))
+
+        if self.get_setting("skip_code", True):
+            parts = _CODE_RE.split(msg)
+            new_msg = "".join(
+                part if idx % 2 == 1 else _apply_rules(part, rules, case_insensitive)
+                for idx, part in enumerate(parts)
+            )
+        else:
+            new_msg = _apply_rules(msg, rules, case_insensitive)
+
+        if new_msg != msg:
+            params.message = new_msg
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+        return HookResult()

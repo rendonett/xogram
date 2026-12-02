@@ -1,0 +1,95 @@
+"""Format attributed quote cards using Telegram's native blockquote entity."""
+
+from __future__ import annotations
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import RawEntity, TLEntityType, u16len
+from ui.settings import Header, Input, Switch
+
+__id__ = "xogram_quote_card"
+__name__ = "Quote Card"
+__description__ = "Formats .quote Author | Quote text into a clean attributed Telegram blockquote."
+__author__ = "xogram"
+__version__ = "1.0"
+
+
+class QuoteCardPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Quote Card"),
+            Input(
+                key="command",
+                text="Command prefix",
+                default=".quote",
+                subtext="Usage: .quote Author | Quote text  (or .quote Quote text)",
+            ),
+            Input(
+                key="author_prefix",
+                text="Author attribution prefix",
+                default="— ",
+            ),
+            Switch(
+                key="wrap_quotes",
+                text="Wrap quote text in typographic quotes (“…”)",
+                default=True,
+            ),
+            Switch(
+                key="collapsed",
+                text="Make blockquote expandable (collapsed)",
+                default=False,
+            ),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        msg = params.message
+        cmd = (self.get_setting("command", ".quote") or ".quote").strip()
+        if not cmd or not (msg.startswith(cmd + " ") or msg.startswith(cmd + "\n")):
+            return HookResult()
+
+        body = msg[len(cmd) + 1:].strip()
+        if not body:
+            return HookResult()
+
+        author = ""
+        quote_text = body
+        if "|" in body:
+            left, right = body.split("|", 1)
+            if left.strip() and right.strip():
+                author = left.strip()
+                quote_text = right.strip()
+
+        if self.get_setting("wrap_quotes", True):
+            if not (quote_text.startswith(("“", "«", "\"")) and quote_text.endswith(("”", "»", "\""))):
+                quote_text = f"“{quote_text}”"
+
+        collapsed = bool(self.get_setting("collapsed", False))
+        entities = []
+
+        if author:
+            author_prefix = self.get_setting("author_prefix", "— ")
+            if author_prefix is None:
+                author_prefix = "— "
+            attr_line = f"{author_prefix}{author}"
+            full_text = f"{quote_text}\n{attr_line}"
+            entities.append(
+                RawEntity(TLEntityType.BLOCKQUOTE, 0, u16len(full_text), collapsed=collapsed).to_tlrpc_object()
+            )
+            attr_offset = u16len(quote_text + "\n")
+            entities.append(
+                RawEntity(TLEntityType.ITALIC, attr_offset, u16len(attr_line)).to_tlrpc_object()
+            )
+        else:
+            full_text = quote_text
+            entities.append(
+                RawEntity(TLEntityType.BLOCKQUOTE, 0, u16len(full_text), collapsed=collapsed).to_tlrpc_object()
+            )
+
+        params.message = full_text
+        params.entities = entities
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

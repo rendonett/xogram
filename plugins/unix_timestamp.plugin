@@ -1,0 +1,161 @@
+"""Unix timestamp converter plugin (.ts)."""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+from typing import Any
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Selector, Switch
+
+__id__ = "xogram_timestamp"
+__name__ = "Unix Timestamp"
+__description__ = "Converts between Unix epochs and human-readable dates via .ts"
+__author__ = "xogram"
+__version__ = "1.0"
+
+_INT_RE = re.compile(r"^[+-]?\d+$")
+_DATE_RE = re.compile(
+    r"^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:\s*(UTC|LOCAL))?$",
+    re.IGNORECASE,
+)
+
+
+def _format_relative(delta_sec: float) -> str:
+    future = delta_sec > 0
+    secs = int(abs(round(delta_sec)))
+    if secs < 5:
+        return "just now"
+    units = [
+        ("y", 31536000),
+        ("d", 86400),
+        ("h", 3600),
+        ("m", 60),
+        ("s", 1),
+    ]
+    parts = []
+    for label, size in units:
+        if secs >= size:
+            count, secs = divmod(secs, size)
+            parts.append(f"{count}{label}")
+        if len(parts) == 2:
+            break
+    span = " ".join(parts)
+    return f"in {span}" if future else f"{span} ago"
+
+
+class UnixTimestampPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Unix Timestamp (.ts)"),
+            Selector(
+                key="input_tz",
+                text="Default timezone for date input",
+                default=0,
+                items=["UTC", "Local"],
+            ),
+            Switch(
+                key="show_relative",
+                text="Show relative time delta",
+                subtext="Append how long ago / until the timestamp",
+                default=True,
+            ),
+            Switch(
+                key="show_millis",
+                text="Show millisecond epoch",
+                subtext="Include 13-digit ms timestamp alongside seconds",
+                default=False,
+            ),
+            Divider(text="Usage: .ts | .ts 1700000000 | .ts 2026-01-01 12:00:00"),
+        ]
+
+    def on_send_message_hook(self, account: int, params: Any) -> HookResult:
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        text = params.message.strip()
+        if not (text == ".ts" or text.startswith(".ts ")):
+            return HookResult()
+
+        arg = text[3:].strip()
+        show_relative = bool(self.get_setting("show_relative", True))
+        show_millis = bool(self.get_setting("show_millis", False))
+        local_tz = datetime.now().astimezone().tzinfo
+
+        try:
+            if not arg or arg.lower() == "now":
+                now_utc = datetime.now(timezone.utc)
+                epoch = int(now_utc.timestamp())
+                lines = [f"Unix: {epoch}"]
+                if show_millis:
+                    lines.append(f"Millis: {int(now_utc.timestamp() * 1000)}")
+                lines.append(f"UTC: {now_utc.strftime('%Y-%m-%d %H:%M:%S UTC')}")
+                now_local = now_utc.astimezone(local_tz)
+                lines.append(f"Local: {now_local.strftime('%Y-%m-%d %H:%M:%S %Z')}")
+                params.message = "\n".join(lines)
+                params.entities = []
+                return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+            if _INT_RE.match(arg):
+                raw_num = int(arg)
+                is_ms = abs(raw_num) >= 100_000_000_000
+                epoch_sec = raw_num / 1000.0 if is_ms else float(raw_num)
+                dt_utc = datetime.fromtimestamp(epoch_sec, tz=timezone.utc)
+                dt_local = dt_utc.astimezone(local_tz)
+                unit_note = " (ms)" if is_ms else ""
+                lines = [
+                    f"Epoch{unit_note}: {raw_num}",
+                    f"UTC: {dt_utc.strftime('%Y-%m-%d %H:%M:%S UTC')}",
+                    f"Local: {dt_local.strftime('%Y-%m-%d %H:%M:%S %Z')}",
+                ]
+                if show_relative:
+                    delta = epoch_sec - datetime.now(timezone.utc).timestamp()
+                    lines.append(f"Relative: {_format_relative(delta)}")
+                params.message = "\n".join(lines)
+                params.entities = []
+                return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+            m = _DATE_RE.match(arg)
+            if not m:
+                raise ValueError("Expected .ts, .ts <epoch>, or .ts YYYY-MM-DD [HH:MM[:SS]]")
+
+            year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            hour = int(m.group(4) or 0)
+            minute = int(m.group(5) or 0)
+            second = int(m.group(6) or 0)
+            explicit_tz = (m.group(7) or "").upper()
+
+            if explicit_tz == "UTC":
+                tz = timezone.utc
+            elif explicit_tz == "LOCAL":
+                tz = local_tz
+            else:
+                tz = local_tz if int(self.get_setting("input_tz", 0) or 0) == 1 else timezone.utc
+
+            dt = datetime(year, month, day, hour, minute, second, tzinfo=tz)
+            epoch = int(dt.timestamp())
+            dt_utc = dt.astimezone(timezone.utc)
+            lines = [
+                f"Date: {dt_utc.strftime('%Y-%m-%d %H:%M:%S UTC')}",
+                f"Unix: {epoch}",
+            ]
+            if show_millis:
+                lines.append(f"Millis: {epoch * 1000}")
+            if show_relative:
+                delta = epoch - datetime.now(timezone.utc).timestamp()
+                lines.append(f"Relative: {_format_relative(delta)}")
+            params.message = "\n".join(lines)
+            params.entities = []
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+        except (ValueError, OverflowError, OSError) as exc:
+            BulletinHelper.show_error(f"Timestamp error: {exc}")
+            return HookResult(strategy=HookStrategy.CANCEL)

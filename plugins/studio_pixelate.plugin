@@ -1,0 +1,103 @@
+"""Fast mosaic / pixelate filter for xogram Studio (great for censoring)."""
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Selector
+import xogram_studio
+
+__id__ = "xogram_studio_pixelate"
+__name__ = "Studio: Pixelate"
+__description__ = "Fast mosaic / pixelate filter with configurable block size (4px / 8px / 16px / 32px)."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_BLOCK_SIZES = [4, 8, 16, 32]
+
+
+class StudioPixelatePlugin(BasePlugin):
+    def on_plugin_load(self):
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.STUDIO_FILTER,
+                text="Pixelate / Mosaic",
+                on_click=self.apply,
+            )
+        )
+
+    def on_plugin_unload(self):
+        if getattr(self, "_menu_id", None):
+            self.remove_menu_item(self._menu_id)
+
+    def create_settings(self):
+        return [
+            Header(text="Pixelate Filter"),
+            Selector(
+                key="block_size",
+                text="Block size",
+                default=2,
+                items=["4 px (Fine)", "8 px (Medium)", "16 px (Censor)", "32 px (Heavy)"],
+            ),
+            Selector(
+                key="sampling",
+                text="Block color sampling",
+                default=0,
+                items=["5-Point Smooth Average", "Center Pixel (Crisp)"],
+            ),
+            Divider(text="Tip: Use with a Studio selection to censor sensitive areas."),
+        ]
+
+    def apply(self, ctx: dict):
+        w, h = xogram_studio.size(ctx)
+        if w <= 0 or h <= 0:
+            return
+
+        idx = int(self.get_setting("block_size", 2) or 0)
+        block = _BLOCK_SIZES[idx] if 0 <= idx < len(_BLOCK_SIZES) else 16
+        smooth = int(self.get_setting("sampling", 0) or 0) == 0
+
+        data = xogram_studio.pixels(ctx)
+        alpha = data[3::4]
+        stride = w * 4
+
+        for by in range(0, h, block):
+            bh = block if by + block <= h else h - by
+            y0 = by
+            ym = by + (bh >> 1)
+            y1 = by + bh - 1
+            off_y0 = y0 * stride
+            off_ym = ym * stride
+            off_y1 = y1 * stride
+
+            for bx in range(0, w, block):
+                bw = block if bx + block <= w else w - bx
+                xm = bx + (bw >> 1)
+
+                if smooth and bw > 1 and bh > 1:
+                    x0 = bx * 4
+                    x1 = (bx + bw - 1) * 4
+                    xc = xm * 4
+                    p0 = off_y0 + x0
+                    p1 = off_y0 + x1
+                    p2 = off_ym + xc
+                    p3 = off_y1 + x0
+                    p4 = off_y1 + x1
+                    r = (data[p0] + data[p1] + data[p2] + data[p3] + data[p4]) // 5
+                    g = (data[p0 + 1] + data[p1 + 1] + data[p2 + 1] + data[p3 + 1] + data[p4 + 1]) // 5
+                    b = (data[p0 + 2] + data[p1 + 2] + data[p2 + 2] + data[p3 + 2] + data[p4 + 2]) // 5
+                else:
+                    p = off_ym + xm * 4
+                    r = data[p]
+                    g = data[p + 1]
+                    b = data[p + 2]
+
+                row_bytes = bytes((r, g, b, 255)) * bw
+                row_len = bw * 4
+                x_off = bx * 4
+                for yy in range(by, by + bh):
+                    start = yy * stride + x_off
+                    data[start : start + row_len] = row_bytes
+
+        # Always preserve original alpha channel
+        data[3::4] = alpha
+        xogram_studio.save(ctx, data)
+        BulletinHelper.show_success(f"Applied Pixelate ({block}px)")

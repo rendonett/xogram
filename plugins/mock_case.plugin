@@ -1,0 +1,81 @@
+"""Transform text into alternating mocking case (English and Russian supported)."""
+
+from __future__ import annotations
+
+import random
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Header, Input, Selector, Switch
+
+__id__ = "xogram_mock_case"
+__name__ = "Mock Case"
+__description__ = "Alternates letter case with .mock <text> (supports English, Russian, and Unicode letters)."
+__author__ = "xogram"
+__version__ = "1.0"
+
+
+def _mockify(text: str, mode: int) -> str:
+    """mode: 0 = lower first, 1 = upper first, 2 = random."""
+    out = []
+    upper = mode == 1
+    for ch in text:
+        if ch.isalpha():
+            if mode == 2:
+                out.append(ch.upper() if random.choice((True, False)) else ch.lower())
+            else:
+                out.append(ch.upper() if upper else ch.lower())
+                upper = not upper
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+class MockCasePlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Mock Case"),
+            Input(
+                key="command",
+                text="Command prefix",
+                default=".mock",
+                subtext="Usage: .mock seriously bro -> sErIoUsLy BrO",
+            ),
+            Selector(
+                key="mode",
+                text="Alternation pattern",
+                default=0,
+                items=["Lowercase first (mOcK)", "Uppercase first (MoCk)", "Random case"],
+            ),
+            Switch(
+                key="always_on",
+                text="Always mock outgoing messages",
+                default=False,
+                subtext="Applies mock case to every message (skips /commands)",
+            ),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        msg = params.message
+        cmd = (self.get_setting("command", ".mock") or ".mock").strip()
+        mode = int(self.get_setting("mode", 0) or 0)
+
+        if cmd and (msg.startswith(cmd + " ") or msg.startswith(cmd + "\n")):
+            body = msg[len(cmd) + 1:]
+            if not body:
+                return HookResult()
+            params.message = _mockify(body, mode)
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+        if self.get_setting("always_on", False) and not msg.startswith("/") and not msg.startswith("."):
+            converted = _mockify(msg, mode)
+            if converted != msg:
+                params.message = converted
+                return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+        return HookResult()

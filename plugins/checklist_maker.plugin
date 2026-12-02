@@ -1,0 +1,121 @@
+"""Checklist Maker — turn '.todo item1; item2; *done' into a neat Unicode checklist."""
+
+from __future__ import annotations
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Selector, Switch
+
+__id__ = "xogram_checklist_maker"
+__name__ = "Checklist Maker"
+__description__ = "Format '.todo item1; item2; *item3' into a Unicode checklist (prefix with * for already checked)."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_STYLES = (
+    ("☐", "☑"),
+    ("⬜", "✅"),
+    ("[ ]", "[x]"),
+)
+
+
+class ChecklistMakerPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Checklist Maker"),
+            Switch(
+                key="enabled",
+                text="Enable checklist command",
+                default=True,
+                subtext="Convert '.todo item1; item2; *done' before sending.",
+            ),
+            Input(
+                key="command",
+                text="Trigger command",
+                default=".todo",
+            ),
+            Input(
+                key="separator",
+                text="Item separator",
+                default=";",
+                subtext="Character separating checklist items (newline also splits items).",
+            ),
+            Selector(
+                key="style",
+                text="Checkbox style",
+                default=0,
+                items=["Unicode (☐ / ☑)", "Emoji (⬜ / ✅)", "ASCII ([ ] / [x])"],
+            ),
+            Divider(text="Tip: prefix an item with '*' to mark it checked. Optional title: '.todo Groceries: milk; *eggs'"),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+
+        text = getattr(params, "message", None)
+        if not isinstance(text, str) or not text:
+            return HookResult()
+
+        cmd = (self.get_setting("command", ".todo") or ".todo").strip()
+        if not cmd or not text.startswith(cmd):
+            return HookResult()
+
+        rest = text[len(cmd):]
+        if not rest or not rest[0].isspace():
+            return HookResult()
+
+        payload = rest.strip()
+        if not payload:
+            BulletinHelper.show_error(f"Usage: {cmd} item1; item2; *checked_item")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        sep = self.get_setting("separator", ";") or ";"
+        title = ""
+        # Optional "Title: item1; item2" when ':' precedes the first separator
+        colon_idx = payload.find(":")
+        sep_idx = payload.find(sep)
+        if colon_idx > 0 and (sep_idx == -1 or colon_idx < sep_idx):
+            maybe_title = payload[:colon_idx].strip()
+            after_colon = payload[colon_idx + 1:].strip()
+            if maybe_title and after_colon and "\n" not in maybe_title:
+                title = maybe_title
+                payload = after_colon
+
+        raw_items = []
+        for line in payload.splitlines():
+            for chunk in line.split(sep):
+                item = chunk.strip()
+                if item:
+                    raw_items.append(item)
+
+        if not raw_items:
+            BulletinHelper.show_error(f"No items found. Separate items with '{sep}'.")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        try:
+            style_idx = int(self.get_setting("style", 0))
+            unchecked, checked = _STYLES[style_idx]
+        except (ValueError, IndexError, TypeError):
+            unchecked, checked = _STYLES[0]
+
+        lines = []
+        if title:
+            lines.append(f"{title}:")
+        for item in raw_items:
+            if item.startswith("*"):
+                label = item[1:].strip()
+                if label:
+                    lines.append(f"{checked} {label}")
+            else:
+                lines.append(f"{unchecked} {item}")
+
+        params.message = "\n".join(lines)
+        params.entities = []
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

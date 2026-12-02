@@ -1,0 +1,124 @@
+"""Automatically capitalize sentence starts and optionally append a trailing period."""
+
+from __future__ import annotations
+
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Header, Switch
+
+__id__ = "xogram_auto_capitalize"
+__name__ = "Auto Capitalize"
+__description__ = "Automatically capitalizes sentence starts (skipping URLs, commands, and code) with optional trailing period."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_SKIP_RE = re.compile(
+    r"(```[\s\S]*?```|`[^`\n]+`|https?://\S+|www\.\S+|@\w+|#\w+)",
+    re.IGNORECASE,
+)
+_SENTENCE_START_RE = re.compile(r"([.!?…]+[)\"»”']*\s+)([^\W\d_])", re.UNICODE)
+_LINE_START_RE = re.compile(r"(^|\n)([ \t]*)([^\W\d_])", re.UNICODE)
+_LEADING_LETTER_RE = re.compile(r"^([ \t\"'«(“\[]*)([^\W\d_])", re.UNICODE)
+
+
+def _capitalize_segment(
+    text: str,
+    is_first_segment: bool,
+    cap_sentences: bool,
+    cap_lines: bool,
+) -> str:
+    if cap_lines:
+        text = _LINE_START_RE.sub(lambda m: m.group(1) + m.group(2) + m.group(3).upper(), text)
+    elif is_first_segment:
+        text = _LEADING_LETTER_RE.sub(lambda m: m.group(1) + m.group(2).upper(), text, count=1)
+
+    if cap_sentences:
+        text = _SENTENCE_START_RE.sub(lambda m: m.group(1) + m.group(2).upper(), text)
+
+    return text
+
+
+def _should_append_period(text: str) -> bool:
+    stripped = text.rstrip()
+    if not stripped:
+        return False
+    # Avoid adding period after URLs, code blocks, or existing punctuation.
+    if stripped.endswith("`"):
+        return False
+    last_tok = stripped.split()[-1]
+    if re.match(r"^(https?://|www\.|@|#)", last_tok, re.IGNORECASE):
+        return False
+    return stripped[-1].isalnum()
+
+
+class AutoCapitalizePlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Auto Capitalize"),
+            Switch(
+                key="enabled",
+                text="Enable auto-capitalization",
+                default=True,
+                subtext="Capitalizes message and sentence starts while skipping URLs, commands, and code",
+            ),
+            Switch(
+                key="capitalize_sentences",
+                text="Capitalize after . ! ? …",
+                default=True,
+            ),
+            Switch(
+                key="capitalize_lines",
+                text="Capitalize the start of every new line",
+                default=False,
+            ),
+            Switch(
+                key="add_period",
+                text="Append trailing period when missing",
+                default=False,
+                subtext="Adds '.' at the end if the message ends with a letter or digit",
+            ),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        msg = params.message
+        stripped = msg.lstrip()
+        # Skip slash/dot commands and messages that begin directly with a URL or code block.
+        if stripped.startswith(("/", ".", "```", "`")):
+            return HookResult()
+
+        cap_sentences = bool(self.get_setting("capitalize_sentences", True))
+        cap_lines = bool(self.get_setting("capitalize_lines", False))
+        add_period = bool(self.get_setting("add_period", False))
+
+        parts = _SKIP_RE.split(msg)
+        out = []
+        for idx, part in enumerate(parts):
+            if idx % 2 == 1:
+                out.append(part)
+            else:
+                out.append(
+                    _capitalize_segment(
+                        part,
+                        is_first_segment=(idx == 0),
+                        cap_sentences=cap_sentences,
+                        cap_lines=cap_lines,
+                    )
+                )
+
+        new_msg = "".join(out)
+        if add_period and _should_append_period(new_msg):
+            new_msg = new_msg.rstrip() + "."
+
+        if new_msg != msg:
+            params.message = new_msg
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+        return HookResult()

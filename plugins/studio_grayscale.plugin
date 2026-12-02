@@ -1,0 +1,90 @@
+"""Fast Rec.709 grayscale filter for xogram Studio."""
+
+import operator
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Selector
+import xogram_studio
+
+__id__ = "xogram_studio_grayscale"
+__name__ = "Studio: Grayscale"
+__description__ = "Fast Rec.709 luminance grayscale filter with configurable intensity (100% / 75% / 50%)."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_INTENSITIES = [1.0, 0.75, 0.5]
+
+# Rec.709 weights scaled so max sum is 54 + 183 + 18 = 255 (never overflows a byte)
+_R_LUT = bytes((54 * i) // 255 for i in range(256))
+_G_LUT = bytes((183 * i) // 255 for i in range(256))
+_B_LUT = bytes((18 * i) // 255 for i in range(256))
+
+
+def _blend_channel(orig: bytearray, target: bytes, mix_weight: int, keep_weight: int) -> bytes:
+    keep_lut = bytes((i * keep_weight) // 255 for i in range(256))
+    mix_lut = bytes((i * mix_weight) // 255 for i in range(256))
+    return bytes(map(operator.add, orig.translate(keep_lut), target.translate(mix_lut)))
+
+
+class StudioGrayscalePlugin(BasePlugin):
+    def on_plugin_load(self):
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.STUDIO_FILTER,
+                text="Grayscale (Rec.709)",
+                on_click=self.apply,
+            )
+        )
+
+    def on_plugin_unload(self):
+        if getattr(self, "_menu_id", None):
+            self.remove_menu_item(self._menu_id)
+
+    def create_settings(self):
+        return [
+            Header(text="Grayscale Filter"),
+            Selector(
+                key="intensity",
+                text="Desaturation intensity",
+                default=0,
+                items=["100% (Full Grayscale)", "75% (Muted)", "50% (Subtle)"],
+            ),
+            Divider(text="Uses Rec.709 luminance weights and preserves the alpha channel."),
+        ]
+
+    def apply(self, ctx: dict):
+        w, h = xogram_studio.size(ctx)
+        if w <= 0 or h <= 0:
+            return
+
+        data = xogram_studio.pixels(ctx)
+        r_ch = data[0::4]
+        g_ch = data[1::4]
+        b_ch = data[2::4]
+
+        add = operator.add
+        luma = bytes(
+            map(
+                add,
+                map(add, r_ch.translate(_R_LUT), g_ch.translate(_G_LUT)),
+                b_ch.translate(_B_LUT),
+            )
+        )
+
+        idx = int(self.get_setting("intensity", 0) or 0)
+        strength = _INTENSITIES[idx] if 0 <= idx < len(_INTENSITIES) else 1.0
+
+        if strength >= 1.0:
+            data[0::4] = luma
+            data[1::4] = luma
+            data[2::4] = luma
+        else:
+            mix_w = round(255 * strength)
+            keep_w = 255 - mix_w
+            data[0::4] = _blend_channel(r_ch, luma, mix_w, keep_w)
+            data[1::4] = _blend_channel(g_ch, luma, mix_w, keep_w)
+            data[2::4] = _blend_channel(b_ch, luma, mix_w, keep_w)
+
+        xogram_studio.save(ctx, data)
+        BulletinHelper.show_success(f"Applied Grayscale ({int(strength * 100)}%)")

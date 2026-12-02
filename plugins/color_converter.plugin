@@ -1,0 +1,170 @@
+"""Color format converter (HEX, RGB, HSL, HSV, CMYK) and WCAG contrast checker."""
+
+from __future__ import annotations
+
+import colorsys
+import re
+from typing import Any, Tuple
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import RawEntity, TLEntityType, u16len
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Switch
+
+__id__ = "xogram_color_conv"
+__name__ = "Color Converter"
+__description__ = "Converts HEX/RGB/HSL colors to HEX, RGB, HSL, HSV, CMYK + WCAG contrast (.color)"
+__author__ = "xogram"
+__version__ = "1.0"
+
+_HEX_RE = re.compile(r"^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+_RGB_RE = re.compile(r"^(?:rgb\s*\()?\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*\)?$", re.IGNORECASE)
+_HSL_RE = re.compile(
+    r"^hsl\s*\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)%?\s*,\s*(\d+(?:\.\d+)?)%?\s*\)$",
+    re.IGNORECASE,
+)
+
+
+def _parse_color(raw: str) -> Tuple[int, int, int]:
+    s = raw.strip()
+    m = _HEX_RE.match(s)
+    if m:
+        hx = m.group(1)
+        if len(hx) == 3:
+            hx = "".join(c * 2 for c in hx)
+        return int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
+
+    m = _RGB_RE.match(s)
+    if m:
+        r, g, b = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
+            raise ValueError("RGB channels must be in 0..255")
+        return r, g, b
+
+    m = _HSL_RE.match(s)
+    if m:
+        h = float(m.group(1)) % 360.0
+        sat = float(m.group(2))
+        light = float(m.group(3))
+        if not (0 <= sat <= 100 and 0 <= light <= 100):
+            raise ValueError("HSL saturation and lightness must be in 0..100%")
+        rf, gf, bf = colorsys.hls_to_rgb(h / 360.0, light / 100.0, sat / 100.0)
+        return round(rf * 255), round(gf * 255), round(bf * 255)
+
+    raise ValueError("Use #RRGGBB, #RGB, rgb(r,g,b), or hsl(h,s%,l%)")
+
+
+def _rel_luminance(r: int, g: int, b: int) -> float:
+    def _lin(c: int) -> float:
+        v = c / 255.0
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * _lin(r) + 0.7152 * _lin(g) + 0.0722 * _lin(b)
+
+
+def _contrast_ratio(lum1: float, lum2: float) -> float:
+    hi, lo = max(lum1, lum2), min(lum1, lum2)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _wcag_badge(ratio: float) -> str:
+    if ratio >= 7.0:
+        return "AAA"
+    if ratio >= 4.5:
+        return "AA"
+    if ratio >= 3.0:
+        return "AA Large"
+    return "Fail"
+
+
+def _rgb_to_cmyk(r: int, g: int, b: int) -> Tuple[int, int, int, int]:
+    if r == 0 and g == 0 and b == 0:
+        return 0, 0, 0, 100
+    rf, gf, bf = r / 255.0, g / 255.0, b / 255.0
+    k = 1.0 - max(rf, gf, bf)
+    c = (1.0 - rf - k) / (1.0 - k)
+    m = (1.0 - gf - k) / (1.0 - k)
+    y = (1.0 - bf - k) / (1.0 - k)
+    return round(c * 100), round(m * 100), round(y * 100), round(k * 100)
+
+
+class ColorConverterPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Color Converter (.color)"),
+            Switch(
+                key="uppercase_hex",
+                text="Uppercase HEX output",
+                default=True,
+            ),
+            Switch(
+                key="show_wcag",
+                text="Include WCAG contrast ratios",
+                subtext="Show contrast against white and black with AA/AAA rating",
+                default=True,
+            ),
+            Switch(
+                key="monospace",
+                text="Format output as monospace block",
+                default=True,
+            ),
+            Divider(text="Usage: .color #3498db | .color rgb(52, 152, 219)"),
+        ]
+
+    def on_send_message_hook(self, account: int, params: Any) -> HookResult:
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        text = params.message.strip()
+        if not (text == ".color" or text.startswith(".color ")):
+            return HookResult()
+
+        arg = text[6:].strip()
+        if not arg:
+            BulletinHelper.show_error("Usage: .color #RRGGBB or .color rgb(r,g,b)")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        try:
+            r, g, b = _parse_color(arg)
+        except ValueError as exc:
+            BulletinHelper.show_error(f"Color error: {exc}")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        upper_hex = bool(self.get_setting("uppercase_hex", True))
+        show_wcag = bool(self.get_setting("show_wcag", True))
+        use_pre = bool(self.get_setting("monospace", True))
+
+        hex_str = f"#{r:02X}{g:02X}{b:02X}" if upper_hex else f"#{r:02x}{g:02x}{b:02x}"
+        h_hls, l_hls, s_hls = colorsys.rgb_to_hls(r / 255.0, g / 255.0, b / 255.0)
+        h_hsv, s_hsv, v_hsv = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
+        c, m, y, k = _rgb_to_cmyk(r, g, b)
+
+        lines = [
+            f"HEX  : {hex_str}",
+            f"RGB  : rgb({r}, {g}, {b})",
+            f"HSL  : hsl({round(h_hls * 360)}°, {round(s_hls * 100)}%, {round(l_hls * 100)}%)",
+            f"HSV  : hsv({round(h_hsv * 360)}°, {round(s_hsv * 100)}%, {round(v_hsv * 100)}%)",
+            f"CMYK : cmyk({c}%, {m}%, {y}%, {k}%)",
+        ]
+        if show_wcag:
+            lum = _rel_luminance(r, g, b)
+            c_white = _contrast_ratio(lum, 1.0)
+            c_black = _contrast_ratio(lum, 0.0)
+            lines.append(f"WCAG vs White : {c_white:.2f}:1 ({_wcag_badge(c_white)})")
+            lines.append(f"WCAG vs Black : {c_black:.2f}:1 ({_wcag_badge(c_black)})")
+
+        out = "\n".join(lines)
+        params.message = out
+        if use_pre:
+            params.entities = [
+                RawEntity(TLEntityType.PRE, 0, u16len(out), language="").to_tlrpc_object()
+            ]
+        else:
+            params.entities = []
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

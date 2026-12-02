@@ -1,0 +1,120 @@
+"""Quick case transformation commands (.upper, .lower, .title, .swap, .camel, .snake, .kebab)."""
+
+from __future__ import annotations
+
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Header, Input, Switch
+
+__id__ = "xogram_case_switcher"
+__name__ = "Case Switcher"
+__description__ = "Transforms text before sending with .upper, .lower, .title, .swap, .camel, .snake, and .kebab."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-zа-яё0-9])(?=[A-ZА-ЯЁ])")
+_WORD_RE = re.compile(r"[0-9A-Za-zА-Яа-яЁё]+")
+
+
+def _extract_words(text: str) -> list[str]:
+    spaced = _CAMEL_BOUNDARY_RE.sub(" ", text)
+    return _WORD_RE.findall(spaced)
+
+
+def _to_camel(text: str, pascal: bool = False) -> str:
+    words = _extract_words(text)
+    if not words:
+        return text
+    first = words[0].capitalize() if pascal else words[0].lower()
+    rest = [w.capitalize() for w in words[1:]]
+    return first + "".join(rest)
+
+
+def _to_delimited(text: str, sep: str) -> str:
+    words = _extract_words(text)
+    if not words:
+        return text
+    return sep.join(w.lower() for w in words)
+
+
+def _apply_per_line(text: str, fn) -> str:
+    return "\n".join(fn(line) if line.strip() else line for line in text.split("\n"))
+
+
+class CaseSwitcherPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Case Switcher"),
+            Switch(
+                key="enabled",
+                text="Enable case commands",
+                default=True,
+                subtext="Commands: .upper .lower .title .swap .camel .snake .kebab",
+            ),
+            Input(
+                key="prefix",
+                text="Command prefix",
+                default=".",
+                subtext="Prefix placed before upper/lower/title/swap/camel/snake/kebab",
+            ),
+            Switch(
+                key="per_line",
+                text="Transform identifier cases line-by-line",
+                default=True,
+                subtext="Keeps line breaks intact for .camel, .snake, and .kebab",
+            ),
+            Switch(
+                key="pascal_case",
+                text="Use PascalCase for .camel",
+                default=False,
+                subtext="Capitalize the first word too (HelloWorld instead of helloWorld)",
+            ),
+        ]
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+        if not isinstance(getattr(params, "message", None), str) or not params.message:
+            return HookResult()
+
+        msg = params.message
+        prefix = (self.get_setting("prefix", ".") or ".").strip()
+        if not prefix or not msg.startswith(prefix):
+            return HookResult()
+
+        rest = msg[len(prefix):]
+        m = re.match(r"^(upper|lower|title|swap|camel|snake|kebab)([ \t\n])([\s\S]+)$", rest, re.IGNORECASE)
+        if not m:
+            return HookResult()
+
+        cmd = m.group(1).lower()
+        body = m.group(3)
+        per_line = bool(self.get_setting("per_line", True))
+        pascal = bool(self.get_setting("pascal_case", False))
+
+        if cmd == "upper":
+            transformed = body.upper()
+        elif cmd == "lower":
+            transformed = body.lower()
+        elif cmd == "title":
+            transformed = body.title()
+        elif cmd == "swap":
+            transformed = body.swapcase()
+        elif cmd == "camel":
+            fn = lambda s: _to_camel(s, pascal)  # noqa: E731
+            transformed = _apply_per_line(body, fn) if per_line else fn(body)
+        elif cmd == "snake":
+            fn = lambda s: _to_delimited(s, "_")  # noqa: E731
+            transformed = _apply_per_line(body, fn) if per_line else fn(body)
+        elif cmd == "kebab":
+            fn = lambda s: _to_delimited(s, "-")  # noqa: E731
+            transformed = _apply_per_line(body, fn) if per_line else fn(body)
+        else:
+            return HookResult()
+
+        params.message = transformed
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

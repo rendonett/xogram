@@ -1,0 +1,177 @@
+"""Sensitive Spoiler — auto-wrap sensitive data (cards, emails, phones, API keys) in spoilers."""
+
+from __future__ import annotations
+
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import RawEntity, TLEntityType, u16len
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Switch
+
+__id__ = "xogram_sensitive_spoiler"
+__name__ = "Sensitive Data Spoiler"
+__description__ = "Automatically wrap credit cards, emails, phone numbers, and API tokens in Telegram spoilers before sending."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_CARD_RE = re.compile(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)")
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_PHONE_RE = re.compile(
+    r"(?<!\w)(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)[\s.-]?|\d{2,4}[\s.-])\d{3,4}[\s.-]?\d{2,4}(?:[\s.-]?\d{2,4})?(?!\w)"
+)
+_TOKEN_RE = re.compile(
+    r"\b(?:"
+    r"sk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{20,}"
+    r"|gh[pousr]_[A-Za-z0-9]{20,}"
+    r"|github_pat_[A-Za-z0-9_]{22,}"
+    r"|AIza[0-9A-Za-z_-]{30,}"
+    r"|xox[baprs]-[0-9A-Za-z-]{10,}"
+    r"|AKIA[0-9A-Z]{16}"
+    r")\b"
+)
+
+
+def _luhn_valid(digits: str) -> bool:
+    if not (13 <= len(digits) <= 19) or not digits.isdigit():
+        return False
+    total = 0
+    reverse = digits[::-1]
+    for i, ch in enumerate(reverse):
+        n = ord(ch) - 48
+        if i % 2 == 1:
+            n *= 2
+            if n > 9:
+                n -= 9
+        total += n
+    return total % 10 == 0
+
+
+def _merge_spans(spans):
+    if not spans:
+        return []
+    ordered = sorted(spans, key=lambda x: (x[0], x[1]))
+    merged = [ordered[0]]
+    for start, end in ordered[1:]:
+        prev_s, prev_e = merged[-1]
+        if start <= prev_e:
+            merged[-1] = (prev_s, max(prev_e, end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+class SensitiveSpoilerPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook(priority=-10)
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Sensitive Data Spoiler"),
+            Switch(
+                key="enabled",
+                text="Enable automatic spoiler protection",
+                default=True,
+                subtext="Wrap detected secrets in Telegram spoiler formatting before sending.",
+            ),
+            Divider(text="Categories to Protect"),
+            Switch(
+                key="wrap_cards",
+                text="Credit / debit card numbers",
+                default=True,
+                subtext="Matches 13-19 digit card numbers verified with the Luhn checksum.",
+            ),
+            Switch(
+                key="wrap_tokens",
+                text="API keys & access tokens",
+                default=True,
+                subtext="Detects sk-..., ghp_..., github_pat_..., AIza..., xoxb-..., AKIA... tokens.",
+            ),
+            Switch(
+                key="wrap_emails",
+                text="Email addresses",
+                default=True,
+            ),
+            Switch(
+                key="wrap_phones",
+                text="Phone numbers",
+                default=True,
+                subtext="Matches international and formatted phone numbers (7+ digits).",
+            ),
+            Divider(),
+            Switch(
+                key="show_toast",
+                text="Show toast when secrets are hidden",
+                default=True,
+            ),
+        ]
+
+    def _find_sensitive_spans(self, text: str):
+        spans = []
+
+        if self.get_setting("wrap_tokens", True):
+            for m in _TOKEN_RE.finditer(text):
+                spans.append((m.start(), m.end()))
+
+        if self.get_setting("wrap_emails", True):
+            for m in _EMAIL_RE.finditer(text):
+                spans.append((m.start(), m.end()))
+
+        if self.get_setting("wrap_cards", True):
+            for m in _CARD_RE.finditer(text):
+                raw = m.group(0).strip(" -")
+                digits = re.sub(r"[ -]", "", raw)
+                if _luhn_valid(digits):
+                    # Adjust span to trimmed match boundaries
+                    lead = len(m.group(0)) - len(m.group(0).lstrip(" -"))
+                    trail = len(m.group(0)) - len(m.group(0).rstrip(" -"))
+                    spans.append((m.start() + lead, m.end() - trail))
+
+        if self.get_setting("wrap_phones", True):
+            for m in _PHONE_RE.finditer(text):
+                digits = re.sub(r"\D", "", m.group(0))
+                if 7 <= len(digits) <= 15:
+                    spans.append((m.start(), m.end()))
+
+        return _merge_spans(spans)
+
+    def on_send_message_hook(self, account, params):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+
+        text = getattr(params, "message", None)
+        if not isinstance(text, str) or not text:
+            return HookResult()
+
+        spans = self._find_sensitive_spans(text)
+        if not spans:
+            return HookResult()
+
+        existing = list(getattr(params, "entities", None) or [])
+        existing_spoilers = set()
+        for ent in existing:
+            if type(ent).__name__ == "TL_messageEntitySpoiler":
+                existing_spoilers.add((getattr(ent, "offset", 0), getattr(ent, "length", 0)))
+
+        added = 0
+        for start, end in spans:
+            u16_offset = u16len(text[:start])
+            u16_length = u16len(text[start:end])
+            if u16_length <= 0 or (u16_offset, u16_length) in existing_spoilers:
+                continue
+            existing.append(
+                RawEntity(TLEntityType.SPOILER, u16_offset, u16_length).to_tlrpc_object()
+            )
+            added += 1
+
+        if not added:
+            return HookResult()
+
+        params.entities = existing
+        if self.get_setting("show_toast", True):
+            noun = "item" if added == 1 else "items"
+            BulletinHelper.show_info(f"Auto-spoilered {added} sensitive {noun}")
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)
