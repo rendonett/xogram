@@ -1,0 +1,163 @@
+"""Playable Telegram spoiler Minesweeper board generator plugin for xogram."""
+
+from __future__ import annotations
+
+import random
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import RawEntity, TLEntityType, u16len
+from ui.settings import Divider, Header, Input, Selector, Switch
+
+__id__ = "xogram_minesweeper"
+__name__ = "Spoiler Minesweeper"
+__description__ = "Generates a playable Telegram spoiler Minesweeper grid with TLEntityType.SPOILER on every cell via .mines [size] [bombs]."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_THEMES = [
+    ("Classic Keycaps (1️⃣💥⬜)", "💥", "⬜", ["⬜", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣"]),
+    ("Dark Bombs (💣🟦)", "💣", "🟦", ["🟦", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣"]),
+    ("Dungeon Skulls (💀🟩)", "💀", "🟩", ["🟩", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣"]),
+]
+
+
+class SpoilerMinesweeperPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Spoiler Minesweeper"),
+            Input(
+                key="cmd",
+                text="Command prefix",
+                default=".mines",
+                subtext="Usage: .mines [size 4-8] [bombs] (e.g. .mines 6 7)",
+            ),
+            Input(
+                key="default_size",
+                text="Default board size (NxN)",
+                default="6",
+                subtext="Clamped between 4 and 8 so spoiler count stays under Telegram's limit",
+            ),
+            Input(
+                key="default_bombs",
+                text="Default bomb count",
+                default="6",
+                subtext="Number of hidden mines placed on the board",
+            ),
+            Selector(
+                key="theme_idx",
+                text="Board icon theme",
+                default=0,
+                items=[t[0] for t in _THEMES],
+            ),
+            Divider(),
+            Switch(
+                key="reveal_starter",
+                text="Reveal one safe starter cell",
+                default=True,
+                subtext="Leaves one safe zero-neighbor cell unspoiled to kick off the game",
+            ),
+            Switch(
+                key="show_header",
+                text="Include title & bomb count header",
+                default=True,
+                subtext="Adds 💣 Minesweeper (NxN • M mines) above the board",
+            ),
+        ]
+
+    def _generate_board(self, size: int, bombs: int) -> tuple[str, list[RawEntity]]:
+        theme_idx = int(self.get_setting("theme_idx", 0) or 0)
+        _, bomb_sym, _, num_syms = _THEMES[theme_idx % len(_THEMES)]
+        reveal_starter = bool(self.get_setting("reveal_starter", True))
+        show_header = bool(self.get_setting("show_header", True))
+
+        rng = random.Random()
+        coords = [(r, c) for r in range(size) for c in range(size)]
+        mine_set = set(rng.sample(coords, bombs))
+
+        grid: list[list[int]] = [[0] * size for _ in range(size)]
+        zero_cells: list[tuple[int, int]] = []
+        safe_cells: list[tuple[int, int]] = []
+
+        for r in range(size):
+            for c in range(size):
+                if (r, c) in mine_set:
+                    grid[r][c] = -1
+                    continue
+                cnt = 0
+                for dr in (-1, 0, 1):
+                    for dc in (-1, 0, 1):
+                        if dr == 0 and dc == 0:
+                            continue
+                        nr, nc = r + dr, c + dc
+                        if 0 <= nr < size and 0 <= nc < size and (nr, nc) in mine_set:
+                            cnt += 1
+                grid[r][c] = cnt
+                safe_cells.append((r, c))
+                if cnt == 0:
+                    zero_cells.append((r, c))
+
+        starter = None
+        if reveal_starter:
+            if zero_cells:
+                starter = rng.choice(zero_cells)
+            elif safe_cells:
+                starter = rng.choice(safe_cells)
+
+        parts: list[str] = []
+        entities: list[RawEntity] = []
+        pos = 0
+
+        if show_header:
+            hdr = f"💣 Minesweeper ({size}×{size} • {bombs} mines)\n"
+            parts.append(hdr)
+            entities.append(RawEntity(TLEntityType.BOLD, 0, u16len(hdr.rstrip("\n"))))
+            pos += u16len(hdr)
+
+        for r in range(size):
+            for c in range(size):
+                val = grid[r][c]
+                token = bomb_sym if val == -1 else num_syms[val]
+                tlen = u16len(token)
+                parts.append(token)
+                if (r, c) != starter:
+                    entities.append(RawEntity(TLEntityType.SPOILER, pos, tlen))
+                pos += tlen
+            if r < size - 1:
+                parts.append("\n")
+                pos += 1
+
+        return "".join(parts), entities
+
+    def on_send_message_hook(self, account: int, params):
+        raw = getattr(params, "message", None)
+        if not isinstance(raw, str):
+            return HookResult()
+        cmd = str(self.get_setting("cmd", ".mines") or ".mines").strip() or ".mines"
+        stripped = raw.strip()
+        if stripped != cmd and not stripped.startswith(cmd + " "):
+            return HookResult()
+
+        def_size = int("".join(c for c in str(self.get_setting("default_size", "6") or "6") if c.isdigit()) or "6")
+        def_bombs = int("".join(c for c in str(self.get_setting("default_bombs", "6") or "6") if c.isdigit()) or "6")
+
+        args = stripped[len(cmd):].strip().split()
+        size = int(args[0]) if (len(args) >= 1 and args[0].isdigit()) else def_size
+        size = max(4, min(8, size))
+        max_bombs = size * size - 2
+        bombs = int(args[1]) if (len(args) >= 2 and args[1].isdigit()) else def_bombs
+        bombs = max(1, min(max_bombs, bombs))
+
+        text, raw_entities = self._generate_board(size, bombs)
+        params.message = text
+        try:
+            from xogram_runtime import tl
+            params.entities = tl.ArrayList(e.to_tlrpc_object() for e in raw_entities)
+        except Exception:
+            pass
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

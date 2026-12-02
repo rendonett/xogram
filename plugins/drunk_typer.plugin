@@ -1,0 +1,133 @@
+"""Realistic QWERTY & ЙЦУКЕН drunk typer plugin for xogram."""
+
+from __future__ import annotations
+
+import random
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Divider, Header, Input, Selector, Switch
+
+__id__ = "xogram_drunk_typer"
+__name__ = "Drunk Typer"
+__description__ = "Adds realistic QWERTY & ЙЦУКЕН adjacent-key typos, doubled letters & hiccups via .drunk <text>."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_LEVELS = ["Mild (1-2 drinks 🍺)", "Tipsy (Wobbly 🍷)", "Chaos (3 AM Text 🥴)"]
+
+_QWERTY_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+_RU_ROWS = ["йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю"]
+
+
+def _build_neighbors(rows: list[str]) -> dict[str, str]:
+    adj: dict[str, set[str]] = {}
+    for r, row in enumerate(rows):
+        for c, ch in enumerate(row):
+            s = adj.setdefault(ch, set())
+            for dr in (-1, 0, 1):
+                nr = r + dr
+                if 0 <= nr < len(rows):
+                    for dc in (-1, 0, 1):
+                        if dr == 0 and dc == 0:
+                            continue
+                        nc = c + dc
+                        if 0 <= nc < len(rows[nr]):
+                            s.add(rows[nr][nc])
+    return {k: "".join(sorted(v)) for k, v in adj.items()}
+
+
+_NEIGHBORS = {**_build_neighbors(_QWERTY_ROWS), **_build_neighbors(_RU_ROWS)}
+
+
+class DrunkTyperPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Drunk Typer"),
+            Input(
+                key="cmd",
+                text="Command prefix",
+                default=".drunk",
+                subtext="Usage: .drunk I am totally fine bro",
+            ),
+            Selector(
+                key="level_idx",
+                text="Drunkness level",
+                default=1,
+                items=_LEVELS,
+            ),
+            Divider(),
+            Switch(
+                key="add_hiccup",
+                text="Insert *hic* / *ик* interjections",
+                default=True,
+                subtext="Occasionally injects a funny hiccup",
+            ),
+            Switch(
+                key="slur_case",
+                text="Random CapsLock slips",
+                default=True,
+                subtext="Randomly shifts letter casing on higher levels",
+            ),
+        ]
+
+    def _mess_up(self, text: str) -> str:
+        rng = random.Random()
+        level = int(self.get_setting("level_idx", 1) or 1)
+        typo_p = 0.08 if level == 0 else (0.16 if level == 1 else 0.28)
+        double_p = 0.06 if level == 0 else (0.13 if level == 1 else 0.22)
+        swap_p = 0.05 if level == 0 else (0.12 if level == 1 else 0.22)
+        slur_case = bool(self.get_setting("slur_case", True))
+
+        chars = list(text)
+        # Occasional adjacent character swaps
+        i = 0
+        while i + 1 < len(chars):
+            if chars[i].isalpha() and chars[i + 1].isalpha() and rng.random() < swap_p:
+                chars[i], chars[i + 1] = chars[i + 1], chars[i]
+                i += 2
+            else:
+                i += 1
+
+        out: list[str] = []
+        for ch in chars:
+            low = ch.lower()
+            cur = ch
+            if low in _NEIGHBORS and rng.random() < typo_p:
+                rep = rng.choice(_NEIGHBORS[low])
+                cur = rep.upper() if ch.isupper() else rep
+            if slur_case and cur.isalpha() and rng.random() < (0.04 if level == 0 else 0.12 * level):
+                cur = cur.swapcase()
+            out.append(cur)
+            if cur.isalpha() and rng.random() < double_p:
+                out.append(cur)
+
+        result = "".join(out)
+        if self.get_setting("add_hiccup", True):
+            is_ru = any("\u0400" <= c <= "\u04ff" for c in text)
+            hic = "*ик*" if is_ru else "*hic*"
+            if level >= 2:
+                result = f"{result}... {hic} 🥴"
+            elif rng.random() < 0.65:
+                result = f"{result} {hic}"
+        return result
+
+    def on_send_message_hook(self, account: int, params):
+        raw = getattr(params, "message", None)
+        if not isinstance(raw, str):
+            return HookResult()
+        cmd = str(self.get_setting("cmd", ".drunk") or ".drunk").strip() or ".drunk"
+        stripped = raw.strip()
+        if not (stripped.startswith(cmd + " ") or stripped.startswith(cmd + "\n")):
+            return HookResult()
+        text = stripped[len(cmd):].strip()
+        if not text:
+            return HookResult()
+
+        params.message = self._mess_up(text)
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

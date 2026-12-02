@@ -1,0 +1,176 @@
+"""Giant 5-line block ASCII art ('Figlet') banner plugin for xogram."""
+
+from __future__ import annotations
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import RawEntity, TLEntityType, u16len
+from ui.settings import Divider, Header, Input, Selector, Switch
+
+__id__ = "xogram_big_ascii"
+__name__ = "Big ASCII Art Banner"
+__description__ = "Renders giant 5-line block ASCII art letters (A-Z, 0-9, !?) wrapped in a PRE code block via .figlet <text>."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_STYLES = [
+    ("Solid Blocks (█)", "█", " "),
+    ("Hash Classic (#)", "#", " "),
+    ("Shaded Cyber (▓)", "▓", "░"),
+    ("Dot Matrix (●)", "●", "·"),
+]
+
+# 5-row bitmap glyphs (width 5 except narrow punctuation/space)
+_FONT: dict[str, list[str]] = {
+    "A": [" ### ", "#   #", "#####", "#   #", "#   #"],
+    "B": ["#### ", "#   #", "#### ", "#   #", "#### "],
+    "C": [" ####", "#    ", "#    ", "#    ", " ####"],
+    "D": ["#### ", "#   #", "#   #", "#   #", "#### "],
+    "E": ["#####", "#    ", "#### ", "#    ", "#####"],
+    "F": ["#####", "#    ", "#### ", "#    ", "#    "],
+    "G": [" ####", "#    ", "#  ##", "#   #", " ####"],
+    "H": ["#   #", "#   #", "#####", "#   #", "#   #"],
+    "I": ["#####", "  #  ", "  #  ", "  #  ", "#####"],
+    "J": ["#####", "   # ", "   # ", "#  # ", " ##  "],
+    "K": ["#   #", "#  # ", "###  ", "#  # ", "#   #"],
+    "L": ["#    ", "#    ", "#    ", "#    ", "#####"],
+    "M": ["#   #", "## ##", "# # #", "#   #", "#   #"],
+    "N": ["#   #", "##  #", "# # #", "#  ##", "#   #"],
+    "O": [" ### ", "#   #", "#   #", "#   #", " ### "],
+    "P": ["#### ", "#   #", "#### ", "#    ", "#    "],
+    "Q": [" ### ", "#   #", "# # #", "#  # ", " ## #"],
+    "R": ["#### ", "#   #", "#### ", "#  # ", "#   #"],
+    "S": [" ####", "#    ", " ### ", "    #", "#### "],
+    "T": ["#####", "  #  ", "  #  ", "  #  ", "  #  "],
+    "U": ["#   #", "#   #", "#   #", "#   #", " ### "],
+    "V": ["#   #", "#   #", "#   #", " # # ", "  #  "],
+    "W": ["#   #", "#   #", "# # #", "## ##", "#   #"],
+    "X": ["#   #", " # # ", "  #  ", " # # ", "#   #"],
+    "Y": ["#   #", " # # ", "  #  ", "  #  ", "  #  "],
+    "Z": ["#####", "   # ", "  #  ", " #   ", "#####"],
+    "0": [" ### ", "#  ##", "# # #", "##  #", " ### "],
+    "1": ["  #  ", " ##  ", "  #  ", "  #  ", "#####"],
+    "2": [" ### ", "#   #", "  ## ", " #   ", "#####"],
+    "3": ["#### ", "    #", " ### ", "    #", "#### "],
+    "4": ["#   #", "#   #", "#####", "    #", "    #"],
+    "5": ["#####", "#    ", "#### ", "    #", "#### "],
+    "6": [" ### ", "#    ", "#### ", "#   #", " ### "],
+    "7": ["#####", "   # ", "  #  ", " #   ", " #   "],
+    "8": [" ### ", "#   #", " ### ", "#   #", " ### "],
+    "9": [" ### ", "#   #", " ####", "    #", " ### "],
+    "!": ["  #  ", "  #  ", "  #  ", "     ", "  #  "],
+    "?": [" ### ", "#   #", "  ## ", "     ", "  #  "],
+    "-": ["     ", "     ", "#####", "     ", "     "],
+    ".": ["     ", "     ", "     ", "     ", "  #  "],
+    ":": ["     ", "  #  ", "     ", "  #  ", "     "],
+    " ": ["   ", "   ", "   ", "   ", "   "],
+}
+
+_RU_TRANSLIT = {
+    "А": "A", "Б": "B", "В": "B", "Г": "G", "Д": "D", "Е": "E", "Ё": "E",
+    "Ж": "ZH", "З": "3", "И": "I", "Й": "I", "К": "K", "Л": "L", "М": "M",
+    "Н": "H", "О": "O", "П": "P", "Р": "P", "С": "C", "Т": "T", "У": "Y",
+    "Ф": "F", "Х": "X", "Ц": "TS", "Ч": "CH", "Ш": "SH", "Щ": "SH",
+    "Ы": "Y", "Э": "E", "Ю": "YU", "Я": "YA",
+}
+
+
+class BigAsciiArtPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Big ASCII Art Banner"),
+            Input(
+                key="cmd",
+                text="Command prefix",
+                default=".figlet",
+                subtext="Usage: .figlet HELLO!",
+            ),
+            Selector(
+                key="style_idx",
+                text="Block character style",
+                default=0,
+                items=[s[0] for s in _STYLES],
+            ),
+            Input(
+                key="max_per_line",
+                text="Max letters per row",
+                default="8",
+                subtext="Wraps longer words onto multiple ASCII rows (4-14)",
+            ),
+            Divider(),
+            Switch(
+                key="wrap_pre",
+                text="Wrap in Telegram PRE monospace block",
+                default=True,
+                subtext="Keeps ASCII alignment crisp across desktop & mobile",
+            ),
+            Switch(
+                key="translit_ru",
+                text="Auto-transliterate Cyrillic",
+                default=True,
+                subtext="Converts Russian letters into block Latin equivalents",
+            ),
+        ]
+
+    def _render_chunk(self, chunk: str, fill: str, bg: str) -> str:
+        rows = ["" for _ in range(5)]
+        for idx, ch in enumerate(chunk):
+            glyph = _FONT.get(ch, _FONT["?"])
+            sep = bg if idx > 0 else ""
+            for r in range(5):
+                rows[r] += sep + glyph[r].replace("#", fill).replace(" ", bg)
+        return "\n".join(rows)
+
+    def _render(self, text: str) -> str:
+        style_idx = int(self.get_setting("style_idx", 0) or 0)
+        _, fill, bg = _STYLES[style_idx % len(_STYLES)]
+        max_raw = str(self.get_setting("max_per_line", "8") or "8")
+        max_len = max(4, min(14, int("".join(c for c in max_raw if c.isdigit()) or "8")))
+        translit = bool(self.get_setting("translit_ru", True))
+
+        normalized = []
+        for ch in text.upper():
+            if ch in _FONT:
+                normalized.append(ch)
+            elif translit and ch in _RU_TRANSLIT:
+                normalized.extend(list(_RU_TRANSLIT[ch]))
+            elif ch.isspace():
+                normalized.append(" ")
+        clean = "".join(normalized).strip()[:40]
+        if not clean:
+            clean = "?"
+
+        blocks = []
+        for i in range(0, len(clean), max_len):
+            part = clean[i:i + max_len].strip()
+            if part:
+                blocks.append(self._render_chunk(part, fill, bg))
+        return "\n\n".join(blocks)
+
+    def on_send_message_hook(self, account: int, params):
+        raw = getattr(params, "message", None)
+        if not isinstance(raw, str):
+            return HookResult()
+        cmd = str(self.get_setting("cmd", ".figlet") or ".figlet").strip() or ".figlet"
+        stripped = raw.strip()
+        if not (stripped.startswith(cmd + " ") or stripped.startswith(cmd + "\n")):
+            return HookResult()
+        text = stripped[len(cmd):].strip()
+        if not text:
+            return HookResult()
+
+        art = self._render(text)
+        params.message = art
+        if self.get_setting("wrap_pre", True):
+            try:
+                from xogram_runtime import tl
+                ent = RawEntity(TLEntityType.PRE, 0, u16len(art), language="ascii").to_tlrpc_object()
+                params.entities = tl.ArrayList([ent])
+            except Exception:
+                pass
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

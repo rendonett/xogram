@@ -1,0 +1,149 @@
+"""Visual Telegram Stars balance prank plugin for xogram."""
+
+from __future__ import annotations
+
+from base_plugin import BasePlugin, HookResult, HookStrategy, MenuItemData, MenuItemType
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Selector, Switch
+
+__id__ = "xogram_fake_stars"
+__name__ = "Fake Stars Balance Prank"
+__description__ = "Visually inflates your Telegram Stars balance locally via TL_payments_getStarsStatus plus .stars preview."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_PRESET_LABELS = [
+    "Custom Amount (below)",
+    "999,999 ⭐ (Almost Millionaire)",
+    "1,337,000 ⭐ (Elite Whale)",
+    "69,420 ⭐ (Meme Tier)",
+    "9,999,999 ⭐ (Telegram CEO)",
+]
+_PRESET_VALUES = [0, 999999, 1337000, 69420, 9999999]
+
+
+class FakeStarsPrankPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_hook("TL_payments_getStarsStatus")
+        self.add_on_send_message_hook()
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.DRAWER_MENU,
+                text="Preview Fake Stars ⭐",
+                subtext="Show current local prank balance",
+                on_click=self._on_drawer_click,
+            )
+        )
+
+    def on_plugin_unload(self):
+        self.remove_hook("TL_payments_getStarsStatus")
+        self.remove_on_send_message_hook()
+        if getattr(self, "_menu_id", None):
+            self.remove_menu_item(self._menu_id)
+            self._menu_id = None
+
+    def create_settings(self):
+        return [
+            Header(text="Fake Stars Balance Prank"),
+            Switch(
+                key="enabled",
+                text="Enable local Stars spoofing",
+                default=True,
+                subtext="Visual-only client prank on TL_payments_getStarsStatus",
+            ),
+            Selector(
+                key="preset_idx",
+                text="Balance preset",
+                default=0,
+                items=_PRESET_LABELS,
+            ),
+            Input(
+                key="amount",
+                text="Custom Stars amount",
+                default="999999",
+                subtext="Used when Balance preset is set to Custom Amount",
+            ),
+            Divider(),
+            Input(
+                key="cmd",
+                text="Preview command",
+                default=".stars",
+                subtext="Send .stars or .stars 500000 to show a prank receipt",
+            ),
+            Switch(
+                key="show_usd",
+                text="Include estimated USD value",
+                default=True,
+                subtext="Displays approximate dollar value in .stars card",
+            ),
+        ]
+
+    def _target_amount(self) -> int:
+        preset_idx = int(self.get_setting("preset_idx", 0) or 0)
+        if 0 < preset_idx < len(_PRESET_VALUES):
+            return _PRESET_VALUES[preset_idx]
+        raw = str(self.get_setting("amount", "999999") or "999999")
+        digits = "".join(ch for ch in raw if ch.isdigit())
+        try:
+            return max(0, min(999_999_999, int(digits or "999999")))
+        except ValueError:
+            return 999999
+
+    def _on_drawer_click(self, context):
+        amt = self._target_amount()
+        state = "ACTIVE" if self.get_setting("enabled", True) else "PAUSED"
+        BulletinHelper.show_success(f"⭐ Fake Stars ({state}): {amt:,} Stars")
+
+    def post_request_hook(self, request_name: str, account: int, response, error):
+        if request_name != "TL_payments_getStarsStatus" or error is not None or response is None:
+            return HookResult()
+        if not self.get_setting("enabled", True):
+            return HookResult()
+        try:
+            amount = self._target_amount()
+            bal = getattr(response, "balance", None)
+            if bal is not None and hasattr(bal, "amount"):
+                bal.amount = amount
+                if hasattr(bal, "nanos"):
+                    bal.nanos = 0
+            elif hasattr(response, "balance"):
+                from org.telegram.tgnet import TLRPC
+                new_bal = TLRPC.TL_starsAmount()
+                new_bal.amount = amount
+                if hasattr(new_bal, "nanos"):
+                    new_bal.nanos = 0
+                response.balance = new_bal
+            return HookResult(strategy=HookStrategy.MODIFY, response=response)
+        except Exception:
+            return HookResult()
+
+    def on_send_message_hook(self, account: int, params):
+        raw = getattr(params, "message", None)
+        if not isinstance(raw, str):
+            return HookResult()
+        cmd = str(self.get_setting("cmd", ".stars") or ".stars").strip() or ".stars"
+        stripped = raw.strip()
+        if stripped != cmd and not stripped.startswith(cmd + " "):
+            return HookResult()
+
+        arg = stripped[len(cmd):].strip()
+        digits = "".join(ch for ch in arg if ch.isdigit())
+        if digits:
+            amt = max(0, min(999_999_999, int(digits)))
+            self.set_setting("preset_idx", 0)
+            self.set_setting("amount", str(amt))
+        else:
+            amt = self._target_amount()
+
+        lines = [
+            "⭐ TELEGRAM STARS WALLET ⭐",
+            "━━━━━━━━━━━━━━━━━━━━",
+            f"💎 Balance: {amt:,} ⭐",
+        ]
+        if self.get_setting("show_usd", True):
+            usd = amt * 0.02
+            lines.append(f"💵 Est. Value: ~${usd:,.2f}")
+        lines.append("🏷️ Tier: Ultra Whale")
+        lines.append("━━━━━━━━━━━━━━━━━━━━")
+        params.message = "\n".join(lines)
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

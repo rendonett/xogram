@@ -1,0 +1,137 @@
+"""Pirate dialect translator plugin for xogram (EN & RU)."""
+
+from __future__ import annotations
+
+import random
+import re
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Divider, Header, Input, Selector, Switch
+
+__id__ = "xogram_pirate_speak"
+__name__ = "Pirate Speak"
+__description__ = "Transforms messages into swashbuckling pirate dialect (Ahoy! ... Arrr! 🏴‍☠️) via .pirate <text>."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_EN_VOCAB = {
+    "hello": "ahoy", "hi": "ahoy", "hey": "avast", "friend": "matey",
+    "friends": "hearties", "bro": "matey", "dude": "scallywag",
+    "my": "me", "you": "ye", "your": "yer", "are": "be", "is": "be",
+    "yes": "aye", "yeah": "aye", "no": "nay", "money": "doubloons",
+    "cash": "booty", "treasure": "booty", "drink": "grog", "beer": "rum",
+    "food": "grub", "stop": "belay", "run": "scurry", "car": "ship",
+    "house": "cabin", "boss": "cap'n", "admin": "cap'n", "wow": "blimey",
+    "really": "verily", "very": "mighty", "for": "fer", "the": "th'",
+}
+_RU_VOCAB = {
+    "привет": "йо-хо-хо, салага", "друг": "корсар", "бро": "морской волк",
+    "деньги": "пиастры", "да": "так точно, капитан", "нет": "разрази меня гром, нет",
+    "круто": "тысяча чертей, лихо", "админ": "капитан", "босс": "капитан",
+    "машина": "фрегат", "дом": "каюта", "вода": "ром", "чай": "грог",
+}
+_OPENERS_EN = ["Ahoy!", "Avast, matey!", "Shiver me timbers!", "Yo-ho-ho!"]
+_CLOSERS_EN = ["Arrr! 🏴‍☠️", "Savvy? ⚓", "Yo-ho-ho! 🦜", "By Blackbeard's ghost! ☠️"]
+_OPENERS_RU = ["Йо-хо-хо!", "Тысяча чертей!", "Свистать всех наверх!"]
+_CLOSERS_RU = ["Аррр! 🏴‍☠️", "Якорь мне в глотку! ⚓", "Карамба! 🦜"]
+_INTENSITY = ["Deckhand (Mild)", "Quartermaster (Classic)", "Captain Blackbeard (Full)"]
+
+
+def _match_case(orig: str, repl: str) -> str:
+    if orig.isupper():
+        return repl.upper()
+    if orig[:1].isupper():
+        return repl[:1].upper() + repl[1:]
+    return repl
+
+
+class PirateSpeakPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Pirate Speak"),
+            Input(
+                key="cmd",
+                text="Command prefix",
+                default=".pirate",
+                subtext="Usage: .pirate Hello friend, where is my money?",
+            ),
+            Selector(
+                key="intensity_idx",
+                text="Pirate accent intensity",
+                default=1,
+                items=_INTENSITY,
+            ),
+            Divider(),
+            Switch(
+                key="add_opener",
+                text="Prepend pirate greeting (Ahoy!)",
+                default=True,
+                subtext="Starts the message with a classic pirate shout",
+            ),
+            Switch(
+                key="add_closer",
+                text="Append pirate sign-off (Arrr! 🏴‍☠️)",
+                default=True,
+                subtext="Ends the message with Arrr! and pirate emoji",
+            ),
+            Switch(
+                key="always_on",
+                text="Always-On Pirate Mode",
+                default=False,
+                subtext="Talk like a pirate in every message automatically",
+            ),
+        ]
+
+    def _translate(self, text: str) -> str:
+        rng = random.Random()
+        intensity = int(self.get_setting("intensity_idx", 1) or 1)
+        is_ru = any("\u0400" <= ch <= "\u04ff" for ch in text)
+        vocab = _RU_VOCAB if is_ru else _EN_VOCAB
+
+        def _replace_word(match):
+            word = match.group(0)
+            low = word.lower()
+            if low in vocab:
+                return _match_case(word, vocab[low])
+            if not is_ru and intensity >= 1 and low.endswith("ing") and len(word) > 4:
+                return word[:-1] + "'"
+            return word
+
+        out = re.sub(r"[A-Za-zА-Яа-яЁё]+", _replace_word, text)
+        if intensity >= 2 and not is_ru:
+            out = out.replace("!", ", arrr!")
+
+        parts = []
+        if self.get_setting("add_opener", True):
+            parts.append(rng.choice(_OPENERS_RU if is_ru else _OPENERS_EN))
+        parts.append(out)
+        if self.get_setting("add_closer", True):
+            parts.append(rng.choice(_CLOSERS_RU if is_ru else _CLOSERS_EN))
+        return " ".join(parts)
+
+    def on_send_message_hook(self, account: int, params):
+        raw = getattr(params, "message", None)
+        if not isinstance(raw, str):
+            return HookResult()
+        cmd = str(self.get_setting("cmd", ".pirate") or ".pirate").strip() or ".pirate"
+        stripped = raw.strip()
+
+        triggered = False
+        text = raw
+        if stripped.startswith(cmd + " ") or stripped.startswith(cmd + "\n"):
+            text = stripped[len(cmd):].strip()
+            triggered = True
+        elif self.get_setting("always_on", False) and stripped and not stripped.startswith((".", "/")):
+            triggered = True
+
+        if not triggered or not text:
+            return HookResult()
+
+        params.message = self._translate(text)
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)

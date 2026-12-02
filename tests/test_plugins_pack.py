@@ -62,7 +62,7 @@ def main():
 
         plugin_files = sorted(glob.glob(os.path.join(PLUGINS_SRC, "*.plugin")))
         print(f"Found {len(plugin_files)} plugin files in {PLUGINS_SRC}")
-        assert len(plugin_files) >= 100, f"Expected >= 100 plugins, found {len(plugin_files)}"
+        assert len(plugin_files) >= 131, f"Expected >= 131 plugins, found {len(plugin_files)}"
 
         errors = []
         seen_ids = set()

@@ -1,0 +1,269 @@
+"""Visual NFT Star Gifts booster and animated .mint showcase prank plugin for xogram."""
+
+from __future__ import annotations
+
+import random
+import threading
+import time
+
+from base_plugin import BasePlugin, HookResult, HookStrategy, MenuItemData, MenuItemType
+from client_utils import edit_message
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Selector, Switch
+
+__id__ = "xogram_fake_nft_gifts"
+__name__ = "Fake NFT Gifts Prank"
+__description__ = "Locally boosts Saved Star Gifts via TL_payments_getSavedStarGifts and adds animated .mint <gift> NFT cards."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_RARITY_PRESETS = [
+    ("Mythic Holo (0.1%)", "0.1%", "Mythic", "420 TON"),
+    ("Legendary Gold (0.5%)", "0.5%", "Legendary", "185 TON"),
+    ("Cosmic Neon (1.2%)", "1.2%", "Epic", "74 TON"),
+    ("Random Roll", "", "", ""),
+]
+_MODELS = ["Cyber Plush Pepe", "Golden Durov Cap", "Holo Star Crown", "Obsidian Diamond", "Neon Cat Ears", "Astral Dragon"]
+_BACKDROPS = ["Midnight Sapphire", "Pure Gold Foil", "Cyberpunk Magenta", "Emerald Matrix", "Crimson Void"]
+_SYMBOLS = ["⚡ Lightning", "👑 Crown", "💎 Diamond", "🌸 Sakura", "🔥 Phoenix"]
+
+
+def _extract_sent_msg_id(response, expected_text: str) -> int:
+    if response is None:
+        return 0
+    if type(response).__name__ == "TL_updateShortSentMessage":
+        return int(getattr(response, "id", 0) or 0)
+    updates = getattr(response, "updates", None) or []
+    fallback_id = 0
+    for upd in updates:
+        uname = type(upd).__name__
+        if uname in ("TL_updateNewMessage", "TL_updateNewChannelMessage"):
+            msg = getattr(upd, "message", None)
+            if msg is not None:
+                mid = int(getattr(msg, "id", 0) or 0)
+                if getattr(msg, "message", None) == expected_text and mid:
+                    return mid
+                if getattr(msg, "out", False) and mid and not fallback_id:
+                    fallback_id = mid
+        elif uname == "TL_updateMessageID":
+            mid = int(getattr(upd, "id", 0) or 0)
+            if mid and not fallback_id:
+                fallback_id = mid
+    return fallback_id
+
+
+class FakeNftGiftsPrankPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self._lock = threading.Lock()
+        self._pending: list[dict] = []
+        self._stop = threading.Event()
+        self.add_hook("TL_payments_getSavedStarGifts")
+        self.add_hook("TL_messages_sendMessage")
+        self.add_on_send_message_hook()
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.PROFILE_ACTION_MENU,
+                text="Showcase Fake NFT Upgrade ✨",
+                subtext="Preview collectible gift boost",
+                on_click=self._on_profile_click,
+            )
+        )
+
+    def on_plugin_unload(self):
+        if hasattr(self, "_stop"):
+            self._stop.set()
+        if hasattr(self, "_lock"):
+            with self._lock:
+                self._pending.clear()
+        self.remove_hook("TL_payments_getSavedStarGifts")
+        self.remove_hook("TL_messages_sendMessage")
+        self.remove_on_send_message_hook()
+        if getattr(self, "_menu_id", None):
+            self.remove_menu_item(self._menu_id)
+            self._menu_id = None
+
+    def create_settings(self):
+        return [
+            Header(text="Fake NFT Gifts Prank"),
+            Switch(
+                key="hook_enabled",
+                text="Boost Saved Star Gifts locally",
+                default=True,
+                subtext="Inflates gift count & marks saved gifts collectible in your client",
+            ),
+            Input(
+                key="boost_count",
+                text="Display gift count",
+                default="777",
+                subtext="Minimum total gifts displayed in TL_payments_getSavedStarGifts",
+            ),
+            Switch(
+                key="pin_all",
+                text="Mark gifts as pinned & upgradeable",
+                default=True,
+                subtext="Locally sets can_upgrade / pinned_to_top flags on saved gifts",
+            ),
+            Divider(),
+            Header(text="Animated .mint Showcase"),
+            Input(
+                key="cmd",
+                text="Mint command",
+                default=".mint",
+                subtext="Usage: .mint Plush Pepe",
+            ),
+            Selector(
+                key="rarity_idx",
+                text="NFT rarity preset",
+                default=0,
+                items=[r[0] for r in _RARITY_PRESETS],
+            ),
+            Switch(
+                key="animate_mint",
+                text="Animate minting sequence",
+                default=True,
+                subtext="Plays a live minting & trait-roll animation before showing card",
+            ),
+        ]
+
+    def _on_profile_click(self, context):
+        cnt = self._boost_count()
+        BulletinHelper.show_success(f"✨ NFT Vault Boost Active — {cnt:,} Collectible Gifts!")
+
+    def _boost_count(self) -> int:
+        raw = str(self.get_setting("boost_count", "777") or "777")
+        digits = "".join(ch for ch in raw if ch.isdigit())
+        try:
+            return max(1, min(999_999, int(digits or "777")))
+        except ValueError:
+            return 777
+
+    def _build_mint_frames(self, gift_name: str) -> list[str]:
+        rng = random.Random()
+        rarity_idx = int(self.get_setting("rarity_idx", 0) or 0)
+        if rarity_idx == 3:
+            rarity_pct = rng.choice(["0.1%", "0.3%", "0.8%", "1.5%"])
+            tier = rng.choice(["Mythic", "Legendary", "Ultra Rare"])
+            val = f"{rng.randint(55, 950)} TON"
+        else:
+            _, rarity_pct, tier, val = _RARITY_PRESETS[rarity_idx % len(_RARITY_PRESETS)]
+
+        serial = rng.randint(1, 77)
+        backdrop = rng.choice(_BACKDROPS)
+        symbol = rng.choice(_SYMBOLS)
+
+        final_card = "\n".join([
+            f"✨ COLLECTIBLE NFT GIFT MINTED ✨",
+            "━━━━━━━━━━━━━━━━━━━━",
+            f"🎁 Gift: {gift_name} #{serial:04d}",
+            f"🏆 Tier: {tier} ({rarity_pct})",
+            f"🎨 Backdrop: {backdrop}",
+            f"🔮 Symbol: {symbol}",
+            f"💎 Est. Floor: {val}",
+            "━━━━━━━━━━━━━━━━━━━━",
+            "⛓️ Verified On-Chain (TON Collectible)",
+        ])
+        if not self.get_setting("animate_mint", True):
+            return [final_card]
+
+        return [
+            f"⛓️ Connecting to TON Fragment...\n🎁 Preparing: {gift_name}",
+            f"✨ Upgrading Gift to Collectible NFT...\n[███░░░░░] Rolling Model...",
+            f"🎨 Generating Holo Backdrop...\n[█████░░░] {backdrop}",
+            f"🔮 Engraving Rare Symbol...\n[███████░] {symbol} ({rarity_pct})",
+            final_card,
+        ]
+
+    def on_send_message_hook(self, account: int, params):
+        raw = getattr(params, "message", None)
+        if not isinstance(raw, str):
+            return HookResult()
+        cmd = str(self.get_setting("cmd", ".mint") or ".mint").strip() or ".mint"
+        stripped = raw.strip()
+        if stripped != cmd and not stripped.startswith(cmd + " "):
+            return HookResult()
+        name = stripped[len(cmd):].strip() or random.choice(_MODELS)
+        frames = self._build_mint_frames(name)
+        params.message = frames[0]
+        if len(frames) > 1:
+            now = time.monotonic()
+            with self._lock:
+                self._pending = [p for p in self._pending if now - p["ts"] < 15.0][-8:]
+                self._pending.append({
+                    "account": int(account),
+                    "peer": int(getattr(params, "peer", 0) or 0),
+                    "first": frames[0],
+                    "frames": frames[1:],
+                    "delay_ms": 420,
+                    "ts": now,
+                })
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+    def post_request_hook(self, request_name: str, account: int, response, error):
+        if error is not None or response is None:
+            return HookResult()
+        if request_name == "TL_payments_getSavedStarGifts":
+            if not self.get_setting("hook_enabled", True):
+                return HookResult()
+            try:
+                boost = self._boost_count()
+                if hasattr(response, "count"):
+                    cur = int(getattr(response, "count", 0) or 0)
+                    response.count = max(cur, boost)
+                if self.get_setting("pin_all", True):
+                    gifts = getattr(response, "gifts", None) or []
+                    for idx, item in enumerate(gifts):
+                        if hasattr(item, "can_upgrade"):
+                            item.can_upgrade = True
+                        if hasattr(item, "pinned_to_top") and idx < 6:
+                            item.pinned_to_top = True
+                        if hasattr(item, "gift_num") and not getattr(item, "gift_num", None):
+                            item.gift_num = idx + 1
+                        inner = getattr(item, "gift", None)
+                        if inner is not None:
+                            if hasattr(inner, "limited"):
+                                inner.limited = True
+                            if hasattr(inner, "sold_out"):
+                                inner.sold_out = True
+                return HookResult(strategy=HookStrategy.MODIFY, response=response)
+            except Exception:
+                return HookResult()
+
+        if request_name == "TL_messages_sendMessage":
+            try:
+                job = None
+                now = time.monotonic()
+                with self._lock:
+                    self._pending = [p for p in self._pending if now - p["ts"] < 15.0]
+                    for idx, item in enumerate(self._pending):
+                        if item["account"] == int(account):
+                            job = self._pending.pop(idx)
+                            break
+                if job is None:
+                    return HookResult()
+                msg_id = _extract_sent_msg_id(response, job["first"])
+                if msg_id and job["peer"] and job["frames"]:
+                    self._start_worker(job["account"], job["peer"], msg_id, job["frames"], job["delay_ms"])
+            except Exception:
+                pass
+        return HookResult()
+
+    def _start_worker(self, account: int, peer: int, msg_id: int, frames: list[str], delay_ms: int):
+        stop = self._stop
+
+        def _worker():
+            try:
+                from org.telegram.messenger import MessageObject
+                target = MessageObject.minimal(peer, msg_id)
+                wait_sec = max(0.3, delay_ms / 1000.0)
+                for frame in frames:
+                    if stop.wait(wait_sec):
+                        return
+                    try:
+                        edit_message(target, frame, account=account)
+                    except Exception:
+                        return
+            except Exception:
+                pass
+
+        t = threading.Thread(target=_worker, name="xogram-fake-nft-mint", daemon=True)
+        t.start()

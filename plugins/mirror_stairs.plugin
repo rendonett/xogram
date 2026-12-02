@@ -1,0 +1,147 @@
+"""Mirror text and staircase / pyramid text art plugin for xogram."""
+
+from __future__ import annotations
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from extera_utils.text_formatting import RawEntity, TLEntityType, u16len
+from ui.settings import Divider, Header, Input, Selector, Switch
+
+__id__ = "xogram_mirror_stairs"
+__name__ = "Mirror & Stairs Text Art"
+__description__ = "Mirrors text (.mirror <text>) and builds diagonal staircase / pyramid text art (.stairs <text>)."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_MIRROR_MODES = [
+    "Split Mirror (abc | cba)",
+    "Seamless Palindrome (abccba)",
+    "Vertical Reflection",
+    "Double Frame Mirror",
+]
+_STAIRS_MODES = [
+    "Growing Pyramid",
+    "Diagonal Step-Down",
+    "Diamond Peak",
+    "Shrinking Cascade",
+]
+
+
+class MirrorStairsPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+
+    def on_plugin_unload(self):
+        self.remove_on_send_message_hook()
+
+    def create_settings(self):
+        return [
+            Header(text="Mirror Text (.mirror)"),
+            Input(
+                key="mirror_cmd",
+                text="Mirror command",
+                default=".mirror",
+                subtext="Usage: .mirror hello",
+            ),
+            Selector(
+                key="mirror_mode_idx",
+                text="Mirror layout",
+                default=0,
+                items=_MIRROR_MODES,
+            ),
+            Input(
+                key="mirror_sep",
+                text="Mirror axis separator",
+                default=" | ",
+                subtext="Used in Split Mirror mode",
+            ),
+            Divider(),
+            Header(text="Stairs & Pyramid (.stairs)"),
+            Input(
+                key="stairs_cmd",
+                text="Stairs command",
+                default=".stairs",
+                subtext="Usage: .stairs XOGRAM",
+            ),
+            Selector(
+                key="stairs_mode_idx",
+                text="Stairs layout",
+                default=0,
+                items=_STAIRS_MODES,
+            ),
+            Switch(
+                key="stairs_mono",
+                text="Use monospace PRE block for .stairs",
+                default=True,
+                subtext="Keeps diagonal alignment sharp in every chat",
+            ),
+        ]
+
+    def _build_mirror(self, text: str) -> str:
+        mode = int(self.get_setting("mirror_mode_idx", 0) or 0)
+        sep = str(self.get_setting("mirror_sep", " | ") or " | ")
+        rev = text[::-1]
+        if mode == 1:
+            return f"{text}{rev}"
+        if mode == 2:
+            bar = "─" * min(24, max(3, len(text)))
+            return f"{text}\n{bar}\n{rev}"
+        if mode == 3:
+            return f"🪞 {text}{sep}{rev}\n🪞 {rev}{sep}{text}"
+        return f"{text}{sep}{rev}"
+
+    def _build_stairs(self, text: str) -> str:
+        mode = int(self.get_setting("stairs_mode_idx", 0) or 0)
+        clipped = text[:20]
+        n = len(clipped)
+        lines: list[str] = []
+        if mode == 1:
+            # Diagonal step-down
+            for i, ch in enumerate(clipped):
+                lines.append(" " * (i * 2) + ch)
+        elif mode == 2:
+            # Diamond peak
+            for i in range(1, n + 1):
+                lines.append(clipped[:i])
+            for i in range(n - 1, 0, -1):
+                lines.append(clipped[:i])
+        elif mode == 3:
+            # Shrinking cascade
+            for i in range(n, 0, -1):
+                lines.append(clipped[:i])
+        else:
+            # Growing pyramid
+            for i in range(1, n + 1):
+                lines.append(clipped[:i])
+        return "\n".join(lines)
+
+    def on_send_message_hook(self, account: int, params):
+        raw = getattr(params, "message", None)
+        if not isinstance(raw, str):
+            return HookResult()
+        stripped = raw.strip()
+        m_cmd = str(self.get_setting("mirror_cmd", ".mirror") or ".mirror").strip() or ".mirror"
+        s_cmd = str(self.get_setting("stairs_cmd", ".stairs") or ".stairs").strip() or ".stairs"
+
+        if stripped.startswith(m_cmd + " ") or stripped.startswith(m_cmd + "\n"):
+            text = stripped[len(m_cmd):].strip()
+            if not text:
+                return HookResult()
+            params.message = self._build_mirror(text)
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+        if stripped.startswith(s_cmd + " ") or stripped.startswith(s_cmd + "\n"):
+            text = stripped[len(s_cmd):].strip()
+            if not text:
+                return HookResult()
+            art = self._build_stairs(text)
+            params.message = art
+            if self.get_setting("stairs_mono", True):
+                try:
+                    from xogram_runtime import tl
+                    ent = RawEntity(TLEntityType.PRE, 0, u16len(art), language="").to_tlrpc_object()
+                    params.entities = tl.ArrayList([ent])
+                except Exception:
+                    pass
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+        return HookResult()

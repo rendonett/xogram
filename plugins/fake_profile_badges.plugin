@@ -1,0 +1,203 @@
+"""Local visual profile badge prank plugin for xogram."""
+
+from __future__ import annotations
+
+from base_plugin import BasePlugin, HookResult, HookStrategy, MenuItemData, MenuItemType
+from client_utils import get_user_config
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Input, Selector, Switch
+
+__id__ = "xogram_fake_badges"
+__name__ = "Fake Profile Badges Prank"
+__description__ = "Locally display Verified, Premium, Support badges & custom bio tags on your own profile via TL user hooks."
+__author__ = "xogram"
+__version__ = "1.0"
+
+_BIO_PRESETS = [
+    "Custom Bio Tag (below)",
+    "✦ Verified xogram VIP",
+    "👑 Official Telegram Legend",
+    "🛡️ Security Researcher",
+    "None (keep original bio)",
+]
+
+
+class FakeProfileBadgesPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_hook("TL_users_getUsers")
+        self.add_hook("TL_users_getFullUser")
+        self.add_on_send_message_hook()
+        self._menu_id = self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.PROFILE_ACTION_MENU,
+                text="Showcase Fake Upgrade ✨",
+                subtext="Preview active local profile badges",
+                on_click=self._on_profile_click,
+            )
+        )
+
+    def on_plugin_unload(self):
+        self.remove_hook("TL_users_getUsers")
+        self.remove_hook("TL_users_getFullUser")
+        self.remove_on_send_message_hook()
+        if getattr(self, "_menu_id", None):
+            self.remove_menu_item(self._menu_id)
+            self._menu_id = None
+
+    def create_settings(self):
+        return [
+            Header(text="Fake Profile Badges (Local Visual)"),
+            Switch(
+                key="enabled",
+                text="Enable local badge prank",
+                default=True,
+                subtext="Only visible locally on your client (great for screenshots!)",
+            ),
+            Switch(
+                key="fake_verified",
+                text="Verified checkmark ☑️",
+                default=True,
+                subtext="Sets user.verified = True locally",
+            ),
+            Switch(
+                key="fake_premium",
+                text="Telegram Premium star ⭐",
+                default=True,
+                subtext="Sets user.premium = True locally",
+            ),
+            Switch(
+                key="fake_support",
+                text="Official Support badge 🛡️",
+                default=False,
+                subtext="Sets user.support = True locally",
+            ),
+            Divider(),
+            Selector(
+                key="bio_preset_idx",
+                text="Custom bio tag preset",
+                default=1,
+                items=_BIO_PRESETS,
+            ),
+            Input(
+                key="custom_bio",
+                text="Custom bio tag",
+                default="✦ Verified xogram VIP",
+                subtext="Appended locally to your profile About field",
+            ),
+            Input(
+                key="fake_gifts_count",
+                text="Profile Star Gifts counter",
+                default="99",
+                subtext="Set to 0 to keep real count",
+            ),
+            Input(
+                key="cmd",
+                text="Preview command",
+                default=".badges",
+                subtext="Send .badges to post a fun badge status card",
+            ),
+        ]
+
+    def _active_bio_tag(self) -> str:
+        idx = int(self.get_setting("bio_preset_idx", 1) or 1)
+        if idx == 4:
+            return ""
+        if idx == 0:
+            return str(self.get_setting("custom_bio", "") or "").strip()
+        return _BIO_PRESETS[idx % len(_BIO_PRESETS)]
+
+    def _badge_summary(self) -> str:
+        parts = []
+        if self.get_setting("fake_verified", True):
+            parts.append("☑️ Verified")
+        if self.get_setting("fake_premium", True):
+            parts.append("⭐ Premium")
+        if self.get_setting("fake_support", False):
+            parts.append("🛡️ Support")
+        return ", ".join(parts) if parts else "None"
+
+    def _on_profile_click(self, context):
+        tag = self._active_bio_tag()
+        extra = f" | Bio: {tag}" if tag else ""
+        BulletinHelper.show_success(f"✨ Local Badges: {self._badge_summary()}{extra}")
+
+    def _apply_user(self, user, self_id: int) -> bool:
+        if user is None:
+            return False
+        is_self = bool(getattr(user, "self", False))
+        uid = int(getattr(user, "id", 0) or 0)
+        if not is_self and (not self_id or uid != self_id):
+            return False
+        changed = False
+        if self.get_setting("fake_verified", True) and hasattr(user, "verified"):
+            user.verified = True
+            changed = True
+        if self.get_setting("fake_premium", True) and hasattr(user, "premium"):
+            user.premium = True
+            changed = True
+        if self.get_setting("fake_support", False) and hasattr(user, "support"):
+            user.support = True
+            changed = True
+        return changed
+
+    def post_request_hook(self, request_name: str, account: int, response, error):
+        if error is not None or response is None:
+            return HookResult()
+        if request_name not in ("TL_users_getUsers", "TL_users_getFullUser"):
+            return HookResult()
+        if not self.get_setting("enabled", True):
+            return HookResult()
+        try:
+            self_id = 0
+            try:
+                self_id = int(get_user_config(account).getClientUserId() or 0)
+            except Exception:
+                self_id = 0
+
+            modified = False
+            if request_name == "TL_users_getUsers" and isinstance(response, (list, tuple)):
+                for u in response:
+                    if self._apply_user(u, self_id):
+                        modified = True
+            elif request_name == "TL_users_getFullUser":
+                for u in getattr(response, "users", None) or []:
+                    if self._apply_user(u, self_id):
+                        modified = True
+                full = getattr(response, "full_user", None)
+                if full is not None:
+                    fid = int(getattr(full, "id", 0) or 0)
+                    if self_id and fid == self_id:
+                        tag = self._active_bio_tag()
+                        if tag and hasattr(full, "about"):
+                            cur_about = str(getattr(full, "about", "") or "")
+                            if tag not in cur_about:
+                                full.about = f"{cur_about} | {tag}".strip(" |")
+                                modified = True
+                        raw_gc = str(self.get_setting("fake_gifts_count", "99") or "0")
+                        digits = "".join(c for c in raw_gc if c.isdigit())
+                        gc = int(digits) if digits else 0
+                        if gc > 0 and hasattr(full, "stargifts_count"):
+                            full.stargifts_count = max(int(getattr(full, "stargifts_count", 0) or 0), gc)
+                            modified = True
+
+            if modified:
+                return HookResult(strategy=HookStrategy.MODIFY, response=response)
+        except Exception:
+            pass
+        return HookResult()
+
+    def on_send_message_hook(self, account: int, params):
+        raw = getattr(params, "message", None)
+        if not isinstance(raw, str):
+            return HookResult()
+        cmd = str(self.get_setting("cmd", ".badges") or ".badges").strip() or ".badges"
+        if raw.strip() != cmd:
+            return HookResult()
+        tag = self._active_bio_tag() or "(original)"
+        params.message = (
+            "🪪 PROFILE BADGE SHOWCASE\n"
+            f"• Badges: {self._badge_summary()}\n"
+            f"• Bio Tag: {tag}\n"
+            "• Mode: Local Visual Prank ✨"
+        )
+        return HookResult(strategy=HookStrategy.MODIFY, params=params)
