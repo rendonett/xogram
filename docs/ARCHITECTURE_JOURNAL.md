@@ -1,0 +1,168 @@
+# xogram — Архитектурный журнал и руководство по обновлениям
+
+> **Назначение документа**: живой технический журнал всех модулей `xogram`, точек врезки в upstream `tdesktop` / `AyuGramDesktop`, зависимостей сборки и детальных спецификаций следующих крупных подсистем.  
+> **Зачем он нужен**: чтобы при смене сессии, переполнении контекста или обновлении базы `tdesktop` (rebase на новую версию Telegram Desktop) ничего не сломалось и не потерялось.
+
+---
+
+## 1. Базовая платформа и сборка
+
+- **Корень проекта**: `/mnt/rendo/codecodecode/xogram` (ветка `main`)
+- **Исходники клиента**: `/mnt/rendo/codecodecode/xogram/client` (ветка `xogram`, база `tdesktop v7.4.7` + фичи `AyuGram`)
+- **Сборка**: `/mnt/rendo/codecodecode/xogram/scripts/build.sh`
+  - Инкрементальная сборка CMake + Ninja, кэшированный статический `whisper.cpp` в `deps/whisper-install` (`libwhisper.a`, `libggml.a`, `libggml-cpu.a`, `libggml-base.a`, AVX2 + FMA + F16C).
+  - В `client/Telegram/CMakeLists.txt` заголовок `whisper.h` подключается точечно через `set_source_files_properties(SourceFiles/xogram/ai/local_whisper.cpp PROPERTIES INCLUDE_DIRECTORIES ...)`, чтобы **не инвалидировать PCH `Telegram`**.
+  - Итоговый stripped-бинарник: `dist/bin/xogram` (`~/.local/bin/xogram`).
+- **Модели речи (офлайн)**: `dist/share/xogram/models/`
+  - `ggml-base-q5_1.bin` (`57 МБ`, быстрая)
+  - `ggml-small-q5_1.bin` (`182 МБ`, баланс RU/EN — **по умолчанию**)
+  - `ggml-large-v3-turbo-q5_0.bin` (`574 МБ`, Pro Russian — докачивается 1 кликом в настройках)
+- **Плагины**: `dist/share/xogram/bundled_plugins/` (35 отобранных плагинов + объединённый `xogram_text_styles.plugin` со стилями текста).
+- **Безопасность**: `plugins/xogram-catalog.key` никогда не копировать в `dist/` и не коммитить; отдельный проект `xovoice` не трогать и не связывать с `xogram`.
+
+---
+
+## 2. Принцип обновления на новую версию Telegram Desktop (Rebase Strategy)
+
+Вся логика `xogram` изолирована внутри **`client/Telegram/SourceFiles/xogram/`** (~95% кода). Точки врезки в upstream-файлы `tdesktop` строго минимальны и перечислены ниже — при обновлении на новый релиз `tdesktop` достаточно перенести/проверить именно этот список:
+
+| Upstream-файл (`client/Telegram/SourceFiles/...`) | Что добавлено (`xogram`) |
+|---|---|
+| `CMakeLists.txt` | Подключение `SourceFiles/xogram/*`, статика `libwhisper.a`/`libggml*.a` |
+| `window/window_main_menu.cpp` | Пункты меню `Appearance & Glass`, `xogram Canvas`, `xogram Motion`, `Notes`, `Plugins`, `tg-ws-proxy` |
+| `history/view/history_view_context_menu.cpp` | Вызовы `Xogram::Notes/ChatAi/Studio/Convert/LinkDownload/Plugins::FillMessageMenu(...)` |
+| `history/view/controls/history_view_voice_record_bar.{h,cpp}` | `StopType::Transcribe`, `transcribeVoiceRequests()`, кнопка-таблетка `TranscribePillButton` (стиль/цвет/радиус из `VoiceUiConfig`) |
+| `history/view/controls/history_view_compose_controls.cpp` | `ComposeFxOverlay` (частицы/спрайты набора, удаления, отправки, клика, Combo HUD), `VoiceTranscribeBanner` (5 анимаций), кнопка `TextStyleButton` возле иконки эмодзи |
+| `history/view/history_view_list_widget.cpp` | Подложка анимированного фона (`Xogram::Appearance`), Liquid Glass бабблы (`appearance_bubbles.cpp`), Click Ripple |
+| `boxes/send_files_box.cpp` | Кнопки `xogram Motion`, `xogram Canvas`, `Universal Converter`, `Send As` |
+| `core/application.cpp` | `Xogram::Appearance::Init()`, `Xogram::Plugins::Init()`, `Xogram::WsProxy` автозапуск |
+| `settings/` | Интеграция настроек `xogram` + Streamer Mode автопереключение визуального профиля |
+
+**Правило при добавлении новых модулей** (Music Player, VoiceMod, Round Masks):
+- Весь новый код писать **строго в новых подпапках** (`xogram/music/`, `xogram/voicemod/`, `xogram/masks/`).
+- В upstream-файлы вставлять только 1–3 строчные хуки (`Xogram::Music::...`, `Xogram::VoiceMod::...`).
+- Все настройки хранить в JSON внутри `cWorkingDir() + "xogram/"` (не ломая бинарный формат настроек `tdesktop`).
+
+---
+
+## 3. Текущее состояние всех подсистем `xogram`
+
+### 3.1. `xogram/appearance/` — Визуальная кастомизация и анимации
+- Файлы: `appearance_settings.{h,cpp}`, `appearance_customizer.{h,cpp}`, `appearance_background.{h,cpp}`, `appearance_bubbles.{h,cpp}`, `compose_fx_overlay.{h,cpp}`.
+- **Фоны**: глобальные и per-chat / per-topic (картинки, GIF, видео) + фильтры (яркость, контраст, насыщенность, блюр, глоу, виньетка, тинт, скорость).
+- **Сообщения (Liquid Glass / Frosted / Neon / Gradient / Solid)**: настройка отдельно для incoming / outgoing / channels или унифицированно.
+- **Палитра и профили**: 26 настраиваемых цветов (включая профиль, скроллбар, заметки), автосинхронизация Notes, экспорт/импорт `.xoprofile`, расписание День/Ночь и авто-переключение в Streamer Mode.
+- **Visual FX движок**: 14 пресетов + **Custom Image Particles** (свои PNG/WebP/GIF спрайты на Type / Delete / Send с физикой: размер, кол-во, гравитация, разлёт, вращение + сохранение своих FX-пресетов) + Typing Combo HUD + Click Ripples.
+- **Вкладка `Voice & Menus`**:
+  - Выбор модели Whisper (`Base 57MB` / `Small 182MB` / `Large-v3-Turbo 574MB`) + автозагрузка недостающей модели 1 кликом.
+  - Выбор языка (`Auto` / `Russian (RU)` / `English (EN)` / `Ukrainian (UK)`).
+  - Синхронизация таблетки и баннера расшифровки с темой xogram + 4 стиля (`Liquid Glass`, `Neon Glow`, `Solid Accent`, `Minimal Outline`), радиус скругления (`6–22px`), 5 анимаций баннера (`Soundwave Bars`, `Shimmer Glow`, `Pulse Rings`, `Matrix Spectrum`, `Static Minimal`).
+  - Тумблер `Show plugin actions in message context menu` (**по умолчанию ВЫКЛ** — убирает мусор из ПКМ по сообщениям).
+
+### 3.2. `xogram/ai/` — Офлайн Whisper и Chat AI
+- Файлы: `local_whisper.{h,cpp}`, `chat_ai.{h,cpp}`, `ai_translator.{h,cpp}`.
+- **Пайплайн речи**: `libavformat`/`libavcodec`/`libswresample` → 16 kHz mono float32 → `PreprocessSpeechPcm` (удаление DC offset, RMS/Peak нормализация, 250ms тишины по краям от обрезки первых/последних слов) → `whisper_full` (`WHISPER_SAMPLING_BEAM_SEARCH`, `beam_size=2`, `temperature=0.0`, `no_speech_thold=0.55`, `n_threads=2..8`).
+- Поддерживает как голосовую запись (`TranscribeBytes` → мгновенная отправка текстом или вставка в поле по Shift+Click), так и расшифровку входящих голосовых (`TranscribeFile`).
+
+### 3.3. `xogram/media/video_editor.{h,cpp}` — `xogram Motion` (NLE-видеоредактор)
+- **100% без внешних CLI**: нативные `libavformat` / `libavcodec` / `libswscale` / `libswresample` + `Media::Audio::Track` (OpenAL).
+- **Фичи**:
+  - Живой предпросмотр видео до 960px + **живой синхронизированный звук** (`BuildPreviewWavBytes` смешивает A1 + A2 BGM + Meme Voice DSP в память и играет через `Media::Audio::Track`).
+  - Настройки композиции (`Seq`): пресеты (`1080p`, `720p`, `Shorts 9:16`, `Square 1:1`, `Round 480`, `Sticker 512`) + ручные `W × H`, `24–60 FPS`, CRF `16–32`, заливка фона (`Black` / `Blurred BG` / `Dark Slate`).
+  - Таймлайн с **киноплёнкой превью-кадров (filmstrip)** на V1, реальными PCM-вейвформами на A1/A2, инструментами `V` Select / `C` Razor / `R` Rate Stretch / `M` Markers, Undo/Redo.
+  - Общий WYSIWYG рендер `RenderCompositeFrame` (Color/FX/Overdrive/RGB Split/Grain/Vignette/Transform/6 переходов/титры).
+  - Кнопки **`Save…`** (на диск) и **`✈ Send to Friend`** (отправка прямо в чат или выбор друга через `Window::ShowChooseRecipientBox` — работает даже при запуске из главного меню!).
+- **Что ещё докрутить в следующих итерациях (v2)**:
+  - Магнитное прилипание (snap) к playhead и стыкам клипов с визуальной направляющей.
+  - Многодорожечный оверлей `V2` (картинка-в-картинке, стикеры/PNG поверх видео) + ключевые кадры (keyframes) для Scale/Position/Opacity.
+  - Аппаратное ускорение кодирования (NVENC / VAAPI fallback → libx264).
+
+### 3.4. `xogram/studio/` — `xogram Canvas` (растровый фоторедактор)
+- Файлы: `studio_window.{h,cpp}`, `studio_canvas.{h,cpp}`, `studio_document.{h,cpp}`, `studio_panels.{h,cpp}`, `studio_adjust.{h,cpp}`, `studio_select.{h,cpp}`, `studio_timeline.{h,cpp}`, `studio_widgets.{h,cpp}`, `studio_entry.{h,cpp}`.
+- **Фичи**:
+  - Слои, режимы наложения, маски, векторный текст/фигуры, симметрия, направляющие перспективы, анимация (WebM стикеры).
+  - Pro-артборд: мягкая студийная тень, деликатная тёмная сетка прозрачности, 1px контур артборда, **пиксельная сетка при зуме >= 800%**, линейки (`Rulers`), живая **RGB-гистограмма**, `Crop` (пресеты соотношений + X/Y/W/H), `fx` Layer Styles (Drop Shadow / Outer Glow / Outline), Quick FX (Cut BG, Outline, Meme, Prism, VHS, Glow, PSX, Manga).
+  - Кнопки **`Save…`** и **`✈ Send`** (отправка напрямую другу в Telegram через `Window::ShowChooseRecipientBox`).
+- **Что ещё докрутить в следующих итерациях (v2)**:
+  - Сглаживание кисти (Catmull-Rom / Lazy Brush stabilizer) + динамика кисти (scatter/jitter/texture) + градиентная карта (Gradient Map) и кривые (RGB Curves).
+  - Неразрушающие (non-destructive) корректирующие слои и живые Layer Styles в стеке слоёв.
+
+### 3.5. `xogram/net/` — Встроенный `tg-ws-proxy`
+- Автозапуск и управление прокси прямо внутри клиента.
+
+### 3.6. `xogram/notes/` — Встроенные Markdown-заметки
+- Граф связей (непрозрачный, синхронизирован с темой), теги, напоминания, шаблоны, отправка в чаты.
+
+---
+
+## 4. Архитектурный план следующих крупных модулей (для следующих сессий)
+
+### Модуль A: `xogram Music` — Встроенный кастомизируемый музыкальный плеер
+**Папка**: `client/Telegram/SourceFiles/xogram/music/`  
+**Жёсткое ограничение**: **никакого обхода DRM и подделки токенов** — только официальные OAuth/API, легальные потоки, локальные файлы и встроенное хранилище Telegram.
+
+1. **Ядро аудио и DSP (`music_engine.{h,cpp}`, `music_eq.{h,cpp}`)**:
+   - Декодер на встроенном `libavformat`/`libavcodec`/`libswresample` (MP3, FLAC, OGG/Opus, WAV, M4A, WebM) + ring-buffer вывод через OpenAL.
+   - **10-полосный параметрический эквалайзер** (32 Hz – 16 kHz) с пресетами (Flat, Bass Boost, Vocal, Club, Rock, Lo-Fi, Custom) + Bass/Treble, Compressor, Crossfade, Speed/Pitch (Nightcore / Slowed+Reverb!).
+   - **Плагинная система плеера**: Python/C++ хуки `MUSIC_TRACK_CHANGE`, `MUSIC_LYRICS_PROVIDER`, `MUSIC_DSP_PRESET`, `MUSIC_VISUALIZER` (интеграция с `xogram_plugins`).
+2. **Коннекторы площадок (`music_sources.{h,cpp}`)**:
+   - **Local & Telegram Audio**: сканирование локальных папок + все аудио из Избранного / чатов Telegram.
+   - **SoundCloud**: официальный OAuth / публичные треки и плейлисты через легальный клиентский API / метаданные.
+   - **Spotify**: официальный Spotify Web API (OAuth PKCE) для синхронизации библиотеки/плейлистов + воспроизведение превью / управление через Spotify Connect API.
+   - **VK / Яндекс.Музыка**: авторизация через официальные OAuth-потоки пользователя (без подделки чужих клиентских ключей и без обхода DRM); синхронизация метаданных/плейлистов + привязка локальных/Telegram треков.
+3. **Загрузка аудио в профиль Telegram и отправка другу (`music_telegram_bridge.{h,cpp}`)**:
+   - **В профиль Telegram**: загрузка MP3/M4A с ID3-тегами и обложкой через `MTPaccount_SaveMusic` (если доступно в схеме TL текущей версии `tdesktop` v7.4.7 — проверить `mtproto/scheme.tl`!) либо публикация в канал/био-статус профиля.
+   - **Отправка другу**: 1-клик `Window::ShowChooseRecipientBox` → `session->api().sendFiles(...)` с сохранением обложки, артиста и названия.
+4. **Уникальная фича — Общие плейлисты `xogram` (Децентрализованный протокол `.xgpl`)**:
+   - **Как сделать так, чтобы другие пользователи `xogram` видели красивый плейлист без нашего платного сервера?**
+   - Плейлист сохраняется в компактный файл **`<name>.xgpl`** (JSON v1: название, описание, кастомная обложка base64/webp, тема оформления карточки, массив треков `{title, artist, duration, sourceType, externalUrl, tgDocRef / tgChannelMsgLink}`).
+   - При отправке в чат: `xogram` прикрепляет `.xgpl` файл с человекочитаемой подписью (`🎵 xogram Playlist: <Название> (12 треков) · #xgpl`).
+   - **В клиенте `xogram`**: парсер сообщений перехватывает `.xgpl` / `#xgpl` и рендерит прямо в чате **интерактивную стеклянную карточку плейлиста** (обложка, список треков, кнопки `▶ Play All`, `+ Save to Library`, `Fork`).
+   - **В обычном Telegram**: отображается аккуратный список треков и прикреплённый файл — ничего не ломается!
+5. **UI и визуализатор (`music_window.{h,cpp}`, `music_miniplayer.{h,cpp}`)**:
+   - Полная синхронизация с `Xogram::Appearance` (Liquid Glass, цвета, радиусы, анимированный фон обложки).
+   - Встроенный компактный док-плеер в сайдбаре Telegram + полноэкранный режим с FFT-визуализатором спектра и синхронными текстами песен (LRC).
+
+---
+
+### Модуль B: `xogram VoiceMod & Round Masks Studio` — Войсмод и AR-маски на кружочки
+**Папка**: `client/Telegram/SourceFiles/xogram/voicemod/`
+
+1. **VoiceMod DSP-движок для голосовых (`voicemod_dsp.{h,cpp}`, `voicemod_presets.{h,cpp}`)**:
+   - Хук в `HistoryView::VoiceRecordBar` (перед отправкой OGG/Opus — прогон через `libavcodec` decode → float DSP chain → `libopus` encode, 100% офлайн).
+   - **Модульный стек эффектов (собирай свои пресеты!)**:
+     - Pitch Shift (`-12..+12` полутонов, WSOLA / phase-vocoder без изменения скорости речи!)
+     - Formant Shift (мужской ↔ женский ↔ гном ↔ демон)
+     - Ring Modulator (Robot / Cyber / Dalek)
+     - Bandpass + Saturation (Radio / Walkie-Talkie / Megaphone / Telephone)
+     - Schroeder Reverb + Stereo Delay (Cathedral / Cave / Bathroom / Slowed+Reverb)
+     - Bitcrusher & Sample-rate Reducer (8-Bit / Glitch)
+     - Bass Boost + Compressor + Soft Limiter (Studio Podcast / Safe Bass)
+     - Auto-Pitch / Vibrato + 8D Spatial Auto-Pan
+   - **Встроенный тестовый сэмпл**: короткая встроенная голосовая фраза (или 3-секундная запись с микрофона прямо в окне) → мгновенное **предпрослушивание любого пресета** через `Media::Audio::Track` перед добавлением в избранное!
+2. **Эффекты и TikTok-маски на кружочки (`round_masks.{h,cpp}`, `mask_renderer.{h,cpp}`)**:
+   - Хук в пайплайн записи/превью кружочка (`media/streaming/media_streaming_round_preview.cpp` и `media/media_video_encode.cpp`): обработка каждого видеокадра в реальном времени (`QImage` / OpenGL).
+   - **Два слоя эффектов**:
+     1. **Видеофильтры/шейдеры**: Cyberpunk Neon, VHS Retro, Thermal Vision, Anime Soft Glow, Pixelate/PSX, Glitch RGB Split, Dreamy Bokeh, B&W Noir, Comic Halftone, Sparkle Particles.
+     2. **Наложения и AR-маски (`.xgmask` формат)**:
+        - Формат пакета `.xgmask` (ZIP/JSON, готовый для шаринга между пользователями и будущего каталога масок!):
+          - `manifest.json`: `id`, `name`, `author`, `version`, `anchor` (`forehead` / `eyes` / `nose` / `mouth` / `full_face` / `frame_overlay`), `scale`, `offsetX/Y`, `blendMode`, `colorFilter`, `animatedFps`.
+          - `assets/`: PNG/WebP спрайты или спрайт-лист анимации.
+        - **Трекинг лица (2 уровня)**:
+          - Уровень 1 (быстрый, 0 доп. моделей): лёгкий детектор центра лица/кожи + авто-масштабирование и ручная подстройка якоря (мгновенный запуск на любом CPU).
+          - Уровень 2 (точный, опционально): компактная ONNX-модель (~2 МБ, BlazeFace / YuNet + 5 точек: глаза, нос, рот) для точного поворота и слежения за головой как в TikTok/Instagram!
+   - **Библиотека пресетов и предпросмотр**:
+     - Встроенная галерея готовых пресетов голоса и масок + кнопка **«Предпросмотр»** на встроенном демо-сэмпле / живой веб-камере (для кружочков).
+     - Кнопки **«Создать свой пресет / маску»**, **«Экспорт `.xgmask` / `.xgvoice`»** и **«Поделиться в чат»** (другой юзер `xogram` нажимает на файл в чате → открывается превью → кнопка «Добавить себе»).
+
+---
+
+## 5. Лог последних изменений (Changelog)
+
+- **2026-12-04 (текущая сессия)**:
+  - По умолчанию скрыты пункты плагинов из ПКМ по сообщениям (`voiceUi.showPluginMessageMenu = false`) + добавлен тумблер в `Appearance & Glass → Voice & Menus`.
+  - Усилена офлайн-расшифровка `LocalWhisper`: новая модель по умолчанию **`ggml-small-q5_1.bin` (182 МБ)**, добавлен выбор `Base / Small / Large-v3-Turbo` и языка (`Auto / RU / EN / UK`), добавлены RMS/Peak-нормализация, 250ms padding по краям и Beam Search (`beam_size=2`).
+  - Добавлена полная кастомизация дизайна и анимаций таблетки/баннера расшифровки (`Voice & Menus`: синхронизация с темой, 4 стиля, радиус, 5 анимаций).
+  - Улучшен **`xogram Motion`**: добавлено живое синхронизированное воспроизведение звука (`Media::Audio::Track` + микс A1/A2/DSP), киноплёнка превью-кадров (filmstrip) на таймлайне, превью до 960px, кнопки `Save…` и `✈ Send to Friend` (работают из любого меню через `ShowChooseRecipientBox`).
+  - Улучшен **`xogram Canvas`**: pro-сетка прозрачности, мягкая студийная тень, контур артборда, пиксельная сетка >= 800%, кнопка `✈ Send` другу в шапке и меню.
+  - Создан этот архитектурный журнал (`docs/ARCHITECTURE_JOURNAL.md`).
