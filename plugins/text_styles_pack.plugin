@@ -1,0 +1,1080 @@
+"""All-in-one categorized Text Styles & Chat Commands pack for xogram.
+
+Consolidates text styles (Unicode fonts, glitch/weird, anime/fun, formatting),
+chat mini-games, quick dev/math commands, and opt-in chat-edit animations into
+a single organized plugin.
+
+When enabled:
+- Adds the Text Style menu button next to the emoji/sticker icon in chat.
+- Supports both picking an active/draft text style from that menu AND typing
+  `.command <text>` in chat.
+When disabled:
+- The compose bar button disappears and `.commands` stop intercepting messages.
+"""
+
+import ast
+import base64
+import datetime
+import hashlib
+import ipaddress
+import json
+import math
+import operator
+import random
+import re
+import secrets
+import string
+import threading
+import time
+import urllib.parse
+import uuid
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from client_utils import send_message
+from ui.bulletin import BulletinHelper
+from ui.settings import Divider, Header, Selector, Switch
+
+try:
+    from xogram_runtime import tl as _tl
+except Exception:
+    _tl = None
+
+__id__ = "xogram_text_styles"
+__name__ = "Text Styles & Chat Commands"
+__description__ = (
+    "Categorized text styles (compose bar button next to stickers + .cmd), "
+    "chat mini-games, quick dev/math tools, and optional .cmd chat animations."
+)
+__author__ = "xogram"
+__version__ = "2.0"
+
+
+# ---------------------------------------------------------------------------
+# Unicode Font & Text Transform Engine
+# ---------------------------------------------------------------------------
+
+def _map_math_alpha(text: str, upper_start: int, lower_start: int, digit_start: int = 0) -> str:
+    out = []
+    for ch in text:
+        o = ord(ch)
+        if 65 <= o <= 90:
+            out.append(chr(upper_start + (o - 65)))
+        elif 97 <= o <= 122:
+            out.append(chr(lower_start + (o - 97)))
+        elif digit_start and 48 <= o <= 57:
+            out.append(chr(digit_start + (o - 48)))
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+_ITALIC_EXCEPT = {"h": "\u210e"}
+_SCRIPT_EXCEPT = {
+    "B": "\u212c", "E": "\u2130", "F": "\u2131", "H": "\u210b",
+    "I": "\u2110", "L": "\u2112", "M": "\u2133", "R": "\u211b",
+    "e": "\u212f", "g": "\u210a", "o": "\u2134",
+}
+_GOTHIC_EXCEPT = {
+    "C": "\u212d", "H": "\u210c", "I": "\u2111", "R": "\u211c", "Z": "\u2128",
+}
+_BB_EXCEPT = {
+    "C": "\u2102", "H": "\u210d", "N": "\u2115", "P": "\u2119",
+    "Q": "\u211a", "R": "\u211d", "Z": "\u2124",
+}
+
+
+def _style_bold(text: str) -> str:
+    return _map_math_alpha(text, 0x1D400, 0x1D41A, 0x1D7CE)
+
+
+def _style_italic(text: str) -> str:
+    return "".join(
+        _ITALIC_EXCEPT[c] if c in _ITALIC_EXCEPT else _map_math_alpha(c, 0x1D434, 0x1D44E)
+        for c in text
+    )
+
+
+def _style_bold_italic(text: str) -> str:
+    return _map_math_alpha(text, 0x1D468, 0x1D482, 0x1D7CE)
+
+
+def _style_mono(text: str) -> str:
+    return _map_math_alpha(text, 0x1D670, 0x1D68A, 0x1D7F6)
+
+
+def _style_script(text: str) -> str:
+    return "".join(
+        _SCRIPT_EXCEPT[c] if c in _SCRIPT_EXCEPT else _map_math_alpha(c, 0x1D49C, 0x1D4B6)
+        for c in text
+    )
+
+
+def _style_gothic(text: str) -> str:
+    return "".join(
+        _GOTHIC_EXCEPT[c] if c in _GOTHIC_EXCEPT else _map_math_alpha(c, 0x1D504, 0x1D51E)
+        for c in text
+    )
+
+
+def _style_double_struck(text: str) -> str:
+    return "".join(
+        _BB_EXCEPT[c] if c in _BB_EXCEPT else _map_math_alpha(c, 0x1D538, 0x1D552, 0x1D7D8)
+        for c in text
+    )
+
+
+def _style_circled(text: str) -> str:
+    out = []
+    for ch in text:
+        o = ord(ch)
+        if 65 <= o <= 90:
+            out.append(chr(0x24B6 + (o - 65)))
+        elif 97 <= o <= 122:
+            out.append(chr(0x24D0 + (o - 97)))
+        elif 49 <= o <= 57:
+            out.append(chr(0x2460 + (o - 49)))
+        elif ch == "0":
+            out.append("\u24ea")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+_SMALL_CAPS = str.maketrans(
+    "abcdefghijklmnopqrstuvwxyzабвгдежзийклмнопрстуфхцчшщъыьэюя",
+    "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢᴀбвгдᴇжзийклᴍнопрстуфхцчшщъыьэюя",
+)
+
+
+def _style_small_caps(text: str) -> str:
+    return text.translate(_SMALL_CAPS)
+
+
+def _style_vaporwave(text: str) -> str:
+    out = []
+    for ch in text:
+        o = ord(ch)
+        if ch == " ":
+            out.append("\u3000")
+        elif 0x21 <= o <= 0x7E:
+            out.append(chr(o + 0xFEE0))
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _style_regional(text: str) -> str:
+    out = []
+    for ch in text.lower():
+        if "a" <= ch <= "z":
+            out.append(chr(0x1F1E6 + ord(ch) - ord("a")) + " ")
+        elif "0" <= ch <= "9":
+            out.append(ch + "\uFE0F\u20E3 ")
+        elif ch == " ":
+            out.append("  ")
+        else:
+            out.append(ch)
+    return "".join(out).strip()
+
+
+_SUP_MAP = str.maketrans(
+    "0123456789+-=()abcdefghijklmnoprstuvwxyz",
+    "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻ",
+)
+_SUB_MAP = str.maketrans(
+    "0123456789+-=()aehijklmnoprstuvx",
+    "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ",
+)
+
+
+def _style_sup(text: str) -> str:
+    return text.lower().translate(_SUP_MAP)
+
+
+def _style_sub(text: str) -> str:
+    return text.lower().translate(_SUB_MAP)
+
+
+_ZALGO_UP = [chr(c) for c in range(0x0300, 0x0315)]
+_ZALGO_MID = [chr(c) for c in range(0x0334, 0x0339)]
+_ZALGO_DOWN = [chr(c) for c in range(0x0316, 0x0334)]
+
+
+def _style_zalgo(text: str, level: int = 2) -> str:
+    out = []
+    for ch in text:
+        out.append(ch)
+        if ch.isspace():
+            continue
+        for pool in (_ZALGO_UP, _ZALGO_MID, _ZALGO_DOWN):
+            n = random.randint(0, level) if pool is not _ZALGO_MID else random.randint(0, 1)
+            for _ in range(n):
+                out.append(random.choice(pool))
+    return "".join(out)
+
+
+_FLIP_MAP = str.maketrans(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,?!'\"()[]{}<>_",
+    "ɐqɔpǝɟƃɥᴉɾʞlɯuodbɹsʇuʌʍxʎz∀qƆpƎℲפHIſʞ˥WNOԀQɹS┴∩ΛMX⅄Z0ƖᄅƐㄣϛ9ㄥ86˙'¿¡,„)(][}{><‾",
+)
+
+
+def _style_flip(text: str) -> str:
+    return text.translate(_FLIP_MAP)[::-1]
+
+
+def _style_reverse(text: str) -> str:
+    return text[::-1]
+
+
+def _style_reverse_words(text: str) -> str:
+    return " ".join(text.split()[::-1])
+
+
+def _style_mirror(text: str) -> str:
+    return f"{text} | {text[::-1]}"
+
+
+def _style_mock(text: str) -> str:
+    out = []
+    up = False
+    for ch in text:
+        if ch.isalpha():
+            out.append(ch.upper() if up else ch.lower())
+            up = not up
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _style_scramble(text: str) -> str:
+    def _sc(m):
+        w = m.group(0)
+        if len(w) <= 3:
+            return w
+        mid = list(w[1:-1])
+        random.shuffle(mid)
+        return w[0] + "".join(mid) + w[-1]
+    return re.sub(r"[A-Za-zА-Яа-яЁё]{4,}", _sc, text)
+
+
+_LEET = str.maketrans("aAeEiIoOsStTbBgG", "4433110055778866")
+
+
+def _style_leet(text: str) -> str:
+    return text.translate(_LEET)
+
+
+_MORSE = {
+    "A": ".-", "B": "-...", "C": "-.-.", "D": "-..", "E": ".", "F": "..-.",
+    "G": "--.", "H": "....", "I": "..", "J": ".---", "K": "-.-", "L": ".-..",
+    "M": "--", "N": "-.", "O": "---", "P": ".--.", "Q": "--.-", "R": ".-.",
+    "S": "...", "T": "-", "U": "..-", "V": "...-", "W": ".--", "X": "-..-",
+    "Y": "-.--", "Z": "--..", "0": "-----", "1": ".----", "2": "..---",
+    "3": "...--", "4": "....-", "5": ".....", "6": "-....", "7": "--...",
+    "8": "---..", "9": "----.",
+    "А": ".-", "Б": "-...", "В": ".--", "Г": "--.", "Д": "-..", "Е": ".",
+    "Ж": "...-", "З": "--..", "И": "..", "Й": ".---", "К": "-.-", "Л": ".-..",
+    "М": "--", "Н": "-.", "О": "---", "П": ".--.", "Р": ".-.", "С": "...",
+    "Т": "-", "У": "..-", "Ф": "..-.", "Х": "....", "Ц": "-.-.", "Ч": "---.",
+    "Ш": "----", "Щ": "--.-", "Ы": "-.--", "Э": "..-..", "Ю": "..--", "Я": ".-.-",
+}
+
+
+def _style_morse(text: str) -> str:
+    words = []
+    for w in text.upper().split():
+        words.append(" ".join(_MORSE.get(ch, ch) for ch in w))
+    return " / ".join(words)
+
+
+def _style_uwu(text: str) -> str:
+    t = re.sub(r"[rl]", "w", text)
+    t = re.sub(r"[RL]", "W", t)
+    t = re.sub(r"[рл]", "в", t)
+    t = re.sub(r"[РЛ]", "В", t)
+    faces = ["UwU", "OwO", ">w<", ":3", "^w^"]
+    return f"{t} {random.choice(faces)}"
+
+
+def _style_nya(text: str) -> str:
+    t = re.sub(r"\bна\b", "ня", text, flags=re.I)
+    t = re.sub(r"na", "nya", t, flags=re.I)
+    return f"{t} nya~ 🐾"
+
+
+def _style_shy(text: str) -> str:
+    words = text.split()
+    out = []
+    for i, w in enumerate(words):
+        if len(w) > 2 and w[0].isalpha() and (i == 0 or random.random() < 0.35):
+            out.append(f"{w[0]}-{w}")
+        else:
+            out.append(w)
+    return " ".join(out) + "... 👉👈"
+
+
+_ADJ_EN = {"a": "sqw", "e": "wrd", "i": "uoj", "o": "ipl", "s": "adw", "t": "ryf", "n": "bmh"}
+_ADJ_RU = {"а": "фвы", "е": "укп", "и": "мтс", "о": "шлр", "с": "чми", "т": "иьо", "н": "гшр"}
+
+
+def _style_drunk(text: str) -> str:
+    out = []
+    for ch in text:
+        low = ch.lower()
+        r = random.random()
+        if r < 0.12 and (low in _ADJ_EN or low in _ADJ_RU):
+            pool = _ADJ_EN.get(low) or _ADJ_RU.get(low)
+            rep = random.choice(pool)
+            out.append(rep.upper() if ch.isupper() else rep)
+        elif r < 0.22 and ch.isalpha():
+            out.append(ch + ch)
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _style_pirate(text: str) -> str:
+    t = re.sub(r"\bmy\b", "me", text, flags=re.I)
+    t = re.sub(r"\byou\b", "ye", t, flags=re.I)
+    t = re.sub(r"\bfriend\b", "matey", t, flags=re.I)
+    t = re.sub(r"\bhello\b|\bhi\b", "Ahoy", t, flags=re.I)
+    return f"🏴‍☠️ Ahoy! {t}, arr!"
+
+
+_PASTA_EMOJIS = ["🔥", "💀", "✨", "🚀", "😭", "⚡", "💯", "🤯", "👀", "🗿", "💅", "🎯"]
+
+
+def _style_pasta(text: str) -> str:
+    words = text.split()
+    return " ".join(f"{w} {random.choice(_PASTA_EMOJIS)}" for w in words)
+
+
+_EN_KEYS = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./~QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>?"
+_RU_KEYS = "ёйцукенгшщзхъфывапролджэячсмитьбю.ЁЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮ,"
+_EN_TO_RU = str.maketrans(_EN_KEYS, _RU_KEYS)
+_RU_TO_EN = str.maketrans(_RU_KEYS, _EN_KEYS)
+
+
+def _style_fix_layout(text: str) -> str:
+    cyr = sum(1 for c in text if "а" <= c.lower() <= "я" or c in "ёЁ")
+    lat = sum(1 for c in text if "a" <= c.lower() <= "z")
+    return text.translate(_RU_TO_EN if cyr > lat else _EN_TO_RU)
+
+
+_RU_LAT = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo",
+    "ж": "zh", "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m",
+    "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
+    "ф": "f", "х": "kh", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch",
+    "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya",
+}
+_LAT_RU = {
+    "shch": "щ", "zh": "ж", "kh": "х", "ts": "ц", "ch": "ч", "sh": "ш",
+    "yo": "ё", "yu": "ю", "ya": "я",
+    "a": "а", "b": "б", "v": "в", "g": "г", "d": "д", "e": "е", "z": "з",
+    "i": "и", "y": "й", "k": "к", "l": "л", "m": "м", "n": "н", "o": "о",
+    "p": "п", "r": "р", "s": "с", "t": "т", "u": "у", "f": "ф", "h": "х",
+    "c": "ц", "w": "в", "j": "дж", "q": "к", "x": "кс",
+}
+
+
+def _style_translit(text: str) -> str:
+    cyr = sum(1 for c in text if "а" <= c.lower() <= "я" or c in "ёЁ")
+    if cyr > 0:
+        out = []
+        for ch in text:
+            low = ch.lower()
+            if low in _RU_LAT:
+                rep = _RU_LAT[low]
+                out.append(rep.capitalize() if ch.isupper() else rep)
+            else:
+                out.append(ch)
+        return "".join(out)
+    out = text
+    for k, v in _LAT_RU.items():
+        out = re.sub(k, v, out, flags=re.I)
+    return out
+
+
+def _style_banner(text: str) -> str:
+    lines = text.splitlines() or [text]
+    w = max(len(l) for l in lines)
+    top = "╔" + "═" * (w + 2) + "╗"
+    bot = "╚" + "═" * (w + 2) + "╝"
+    body = [f"║ {l.ljust(w)} ║" for l in lines]
+    return "\n".join([top, *body, bot])
+
+
+def _style_quote(text: str) -> str:
+    if "|" in text:
+        author, body = [p.strip() for p in text.split("|", 1)]
+        return f"«{body}»\n— {author}"
+    return f"«{text}»"
+
+
+# Registry of UI-selectable styles grouped by category
+STYLE_CATEGORIES = [
+    {
+        "id": "fonts",
+        "title": "Unicode Fonts",
+        "styles": [
+            {"id": "bold", "name": "Bold Serif", "sample": "𝐁𝐨𝐥𝐝", "cmd": ".bold"},
+            {"id": "italic", "name": "Italic Serif", "sample": "𝐼𝑡𝑎𝑙𝑖𝑐", "cmd": ".italic"},
+            {"id": "bold_italic", "name": "Bold Italic", "sample": "𝑩𝒐𝒍𝒅", "cmd": ".bi"},
+            {"id": "mono", "name": "Monospace", "sample": "𝙼𝚘𝚗𝚘", "cmd": ".mono"},
+            {"id": "small_caps", "name": "Small Caps", "sample": "ꜱᴍᴀʟʟ ᴄᴀᴘꜱ", "cmd": ".sc"},
+            {"id": "vaporwave", "name": "Vaporwave", "sample": "ｖａｐｏｒ", "cmd": ".vw"},
+            {"id": "script", "name": "Script / Cursive", "sample": "𝒮𝒸𝓇𝒾𝓅𝓉", "cmd": ".script"},
+            {"id": "gothic", "name": "Gothic / Fraktur", "sample": "𝔊𝔬𝔱𝔥𝔦𝔠", "cmd": ".gothic"},
+            {"id": "double_struck", "name": "Double-Struck", "sample": "𝔻𝕠𝕦𝕓𝕝𝕖", "cmd": ".bb"},
+            {"id": "circled", "name": "Circled", "sample": "Ⓒⓘⓡⓒⓛⓔ", "cmd": ".circled"},
+            {"id": "regional", "name": "Regional Emoji", "sample": "🇦 🇧 🇨", "cmd": ".regional"},
+            {"id": "sup", "name": "Superscript", "sample": "ˢᵘᵖᵉʳ", "cmd": ".sup"},
+            {"id": "sub", "name": "Subscript", "sample": "ₛᵤᵦ", "cmd": ".sub"},
+        ],
+    },
+    {
+        "id": "glitch",
+        "title": "Glitch & Weird",
+        "styles": [
+            {"id": "zalgo_light", "name": "Zalgo (Light)", "sample": "Z̸a̵l̶g̷o̸", "cmd": ".zalgo"},
+            {"id": "zalgo_heavy", "name": "Zalgo (Heavy)", "sample": "Z̸̡̛ą̷l̵g̸o̴", "cmd": ".zalgo2"},
+            {"id": "flip", "name": "Upside Down", "sample": "dᴉlɟ", "cmd": ".flip"},
+            {"id": "reverse", "name": "Reverse Chars", "sample": "esrever", "cmd": ".rev"},
+            {"id": "reverse_words", "name": "Reverse Words", "sample": "words flip", "cmd": ".revw"},
+            {"id": "mirror", "name": "Mirror", "sample": "hi | ih", "cmd": ".mirror"},
+            {"id": "mock", "name": "Mock Case", "sample": "mOcK cAsE", "cmd": ".mock"},
+            {"id": "scramble", "name": "Scramble", "sample": "scramlbe", "cmd": ".scramble"},
+            {"id": "leet", "name": "Leet 1337", "sample": "1337 5p34k", "cmd": ".leet"},
+            {"id": "morse", "name": "Morse Code", "sample": "... --- ...", "cmd": ".morse"},
+        ],
+    },
+    {
+        "id": "anime",
+        "title": "Anime & Fun Voice",
+        "styles": [
+            {"id": "uwu", "name": "UwU Kawaii", "sample": "hewwo UwU", "cmd": ".uwu"},
+            {"id": "nya", "name": "Catgirl Nya", "sample": "nya~ 🐾", "cmd": ".nya"},
+            {"id": "shy", "name": "Shy Stutter", "sample": "h-hey... 👉👈", "cmd": ".shy"},
+            {"id": "drunk", "name": "Drunk Typer", "sample": "hhllo broo", "cmd": ".drunk"},
+            {"id": "pirate", "name": "Pirate Speak", "sample": "🏴‍☠️ Ahoy!", "cmd": ".pirate"},
+            {"id": "pasta", "name": "Emoji Pasta", "sample": "hi 🔥 bro 💀", "cmd": ".pasta"},
+        ],
+    },
+    {
+        "id": "format",
+        "title": "Decorators & Case",
+        "styles": [
+            {"id": "spoiler_all", "name": "Spoiler All", "sample": "||secret||", "cmd": ".sp"},
+            {"id": "code_block", "name": "Code Block", "sample": "`code`", "cmd": ".code"},
+            {"id": "banner", "name": "Unicode Banner", "sample": "╔═ hi ═╗", "cmd": ".banner"},
+            {"id": "quote", "name": "Quote Card", "sample": "«quote»", "cmd": ".quote"},
+            {"id": "fix_layout", "name": "Fix Layout EN↔RU", "sample": "ghbdtn → привет", "cmd": ".fix"},
+            {"id": "translit", "name": "Transliterate RU↔EN", "sample": "privet ↔ привет", "cmd": ".tr"},
+            {"id": "upper", "name": "UPPERCASE", "sample": "UPPER", "cmd": ".upper"},
+            {"id": "lower", "name": "lowercase", "sample": "lower", "cmd": ".lower"},
+            {"id": "title", "name": "Title Case", "sample": "Title Case", "cmd": ".title"},
+        ],
+    },
+]
+
+_STYLE_FUNCS = {
+    "bold": _style_bold,
+    "italic": _style_italic,
+    "bold_italic": _style_bold_italic,
+    "mono": _style_mono,
+    "small_caps": _style_small_caps,
+    "vaporwave": _style_vaporwave,
+    "script": _style_script,
+    "gothic": _style_gothic,
+    "double_struck": _style_double_struck,
+    "circled": _style_circled,
+    "regional": _style_regional,
+    "sup": _style_sup,
+    "sub": _style_sub,
+    "zalgo_light": lambda s: _style_zalgo(s, 2),
+    "zalgo_heavy": lambda s: _style_zalgo(s, 5),
+    "flip": _style_flip,
+    "reverse": _style_reverse,
+    "reverse_words": _style_reverse_words,
+    "mirror": _style_mirror,
+    "mock": _style_mock,
+    "scramble": _style_scramble,
+    "leet": _style_leet,
+    "morse": _style_morse,
+    "uwu": _style_uwu,
+    "nya": _style_nya,
+    "shy": _style_shy,
+    "drunk": _style_drunk,
+    "pirate": _style_pirate,
+    "pasta": _style_pasta,
+    "spoiler_all": lambda s: f"||{s}||",
+    "code_block": lambda s: f"```\n{s}\n```",
+    "banner": _style_banner,
+    "quote": _style_quote,
+    "fix_layout": _style_fix_layout,
+    "translit": _style_translit,
+    "upper": str.upper,
+    "lower": str.lower,
+    "title": str.title,
+}
+
+_CMD_TO_STYLE = {}
+for _cat in STYLE_CATEGORIES:
+    for _st in _cat["styles"]:
+        _CMD_TO_STYLE[_st["cmd"]] = _st["id"]
+
+
+# ---------------------------------------------------------------------------
+# Safe Math & Quick Dev/Fun Helpers
+# ---------------------------------------------------------------------------
+
+_SAFE_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+    ast.USub: operator.neg,
+    ast.UAdd: operator.pos,
+}
+
+
+def _safe_eval(expr: str) -> float:
+    node = ast.parse(expr.replace("^", "**"), mode="eval").body
+
+    def _ev(n):
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)):
+            return float(n.value)
+        if isinstance(n, ast.BinOp) and type(n.op) in _SAFE_OPS:
+            l, r = _ev(n.left), _ev(n.right)
+            if isinstance(n.op, ast.Pow) and abs(r) > 200:
+                raise ValueError("exponent too large")
+            return _SAFE_OPS[type(n.op)](l, r)
+        if isinstance(n, ast.UnaryOp) and type(n.op) in _SAFE_OPS:
+            return _SAFE_OPS[type(n.op)](_ev(n.operand))
+        if isinstance(n, ast.Name) and n.id in ("pi", "e"):
+            return getattr(math, n.id)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
+            fn = getattr(math, n.func.id, None)
+            if fn and n.func.id in ("sqrt", "sin", "cos", "tan", "log", "log10", "abs", "round"):
+                return float(fn(*[_ev(a) for a in n.args]))
+        raise ValueError("unsupported expression")
+
+    return _ev(node)
+
+
+_KAOMOJI = {
+    "shrug": "¯\\_(ツ)_/¯",
+    "lenny": "( ͡° ͜ʖ ͡°)",
+    "tableflip": "(╯°□°)╯︵ ┻━┻",
+    "unflip": "┬─┬ノ( º _ ºノ)",
+    "bear": "ʕ•ᴥ•ʔ",
+    "love": "(♡˙︶˙♡)",
+    "cry": "(╥﹏╥)",
+    "sparkle": "(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧",
+    "cool": "(⌐■_■)",
+    "disapprove": "ಠ_ಠ",
+    "cat": "(=^･ω･^=)",
+    "hug": "(づ｡◕‿‿◕｡)づ",
+}
+
+_EIGHT_BALL = [
+    "🎱 Определённо да.", "🎱 Без сомнений!", "🎱 Скорее всего да.",
+    "🎱 Звёзды говорят «да».", "🎱 Пока неясно, спроси позже.",
+    "🎱 Лучше не знать.", "🎱 Мои источники говорят «нет».",
+    "🎱 Очень сомнительно.", "🎱 Точно нет.",
+]
+
+_HTTP_CODES = {
+    200: "OK", 201: "Created", 204: "No Content", 301: "Moved Permanently",
+    302: "Found", 304: "Not Modified", 400: "Bad Request", 401: "Unauthorized",
+    403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 408: "Request Timeout",
+    409: "Conflict", 418: "I'm a teapot", 422: "Unprocessable Entity",
+    429: "Too Many Requests", 500: "Internal Server Error", 502: "Bad Gateway",
+    503: "Service Unavailable", 504: "Gateway Timeout",
+}
+
+_NATO = {
+    "A": "Alfa", "B": "Bravo", "C": "Charlie", "D": "Delta", "E": "Echo",
+    "F": "Foxtrot", "G": "Golf", "H": "Hotel", "I": "India", "J": "Juliett",
+    "K": "Kilo", "L": "Lima", "M": "Mike", "N": "November", "O": "Oscar",
+    "P": "Papa", "Q": "Quebec", "R": "Romeo", "S": "Sierra", "T": "Tango",
+    "U": "Uniform", "V": "Victor", "W": "Whiskey", "X": "X-ray", "Y": "Yankee", "Z": "Zulu",
+}
+
+_SPARKS = "▁▂▃▄▅▆▇█"
+
+
+def _make_minesweeper(size: int = 5, mines: int = 5) -> str:
+    size = max(3, min(8, size))
+    mines = max(1, min(size * size - 1, mines))
+    grid = [[0] * size for _ in range(size)]
+    coords = [(r, c) for r in range(size) for c in range(size)]
+    for r, c in random.sample(coords, mines):
+        grid[r][c] = -1
+    for r in range(size):
+        for c in range(size):
+            if grid[r][c] == -1:
+                continue
+            grid[r][c] = sum(
+                1
+                for dr in (-1, 0, 1)
+                for dc in (-1, 0, 1)
+                if 0 <= r + dr < size and 0 <= c + dc < size and grid[r + dr][c + dc] == -1
+            )
+    syms = ["⬜", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣"]
+    rows = []
+    for row in grid:
+        rows.append("".join(f"||{'💣' if v == -1 else syms[v]}||" for v in row))
+    return f"💣 Minesweeper ({size}×{size}, {mines} mines)\n" + "\n".join(rows)
+
+
+def _to_roman(n: int) -> str:
+    vals = [
+        (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"),
+        (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
+        (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
+    ]
+    out = []
+    for v, s in vals:
+        while n >= v:
+            out.append(s)
+            n -= v
+    return "".join(out)
+
+
+def _format_table(arg: str) -> str:
+    lines = [l.strip() for l in arg.splitlines() if l.strip()]
+    if not lines:
+        return arg
+    sep = "|" if "|" in lines[0] else (";" if ";" in lines[0] else ",")
+    rows = [[c.strip() for c in l.split(sep)] for l in lines]
+    cols = max(len(r) for r in rows)
+    for r in rows:
+        while len(r) < cols:
+            r.append("")
+    widths = [max(len(r[i]) for r in rows) for i in range(cols)]
+    top = "┌" + "┬".join("─" * (w + 2) for w in widths) + "┐"
+    mid = "├" + "┼".join("─" * (w + 2) for w in widths) + "┤"
+    bot = "└" + "┴".join("─" * (w + 2) for w in widths) + "┘"
+    out = [top]
+    for idx, r in enumerate(rows):
+        out.append("│" + "│".join(f" {r[i].ljust(widths[i])} " for i in range(cols)) + "│")
+        if idx == 0 and len(rows) > 1:
+            out.append(mid)
+    out.append(bot)
+    return "```\n" + "\n".join(out) + "\n```"
+
+
+def _handle_fun_command(cmd: str, arg: str) -> str | None:
+    if cmd == ".pop":
+        n = int(arg) if arg.isdigit() else 5
+        n = max(2, min(8, n))
+        return "\n".join("".join("||POP||" for _ in range(n)) for _ in range(n))
+    if cmd == ".mines":
+        parts = arg.split()
+        size = int(parts[0]) if len(parts) >= 1 and parts[0].isdigit() else 5
+        mines = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else size
+        return _make_minesweeper(size, mines)
+    if cmd == ".roll":
+        m = re.match(r"^(\d*)d(\d+)([+-]\d+)?$", (arg or "1d20").strip(), re.I)
+        if not m:
+            return f"🎲 Roll: {random.randint(1, 6)}"
+        cnt = max(1, min(30, int(m.group(1) or 1)))
+        sides = max(2, min(10000, int(m.group(2))))
+        mod = int(m.group(3) or 0)
+        rolls = [random.randint(1, sides) for _ in range(cnt)]
+        total = sum(rolls) + mod
+        return f"🎲 {arg or '1d20'} → {rolls}{f' {mod:+d}' if mod else ''} = **{total}**"
+    if cmd == ".coin":
+        return f"🪙 {random.choice(['Орёл (Heads)', 'Решка (Tails)'])}"
+    if cmd == ".8ball":
+        q = f"«{arg}»\n" if arg else ""
+        return f"{q}{random.choice(_EIGHT_BALL)}"
+    if cmd == ".choose":
+        opts = [o.strip() for o in re.split(r"[|;,]", arg) if o.strip()]
+        return f"🎯 Выбор: {random.choice(opts)}" if opts else None
+    if cmd == ".kao":
+        key = arg.strip().lower()
+        if key in _KAOMOJI:
+            return _KAOMOJI[key]
+        if not key:
+            return random.choice(list(_KAOMOJI.values()))
+        return "Kaomoji: " + ", ".join(sorted(_KAOMOJI.keys()))
+    if cmd == ".bar":
+        m = re.match(r"^(\d+(?:\.\d+)?)(?:\s*/\s*(\d+(?:\.\d+)?))?", arg.strip())
+        if not m:
+            return None
+        val = float(m.group(1))
+        total = float(m.group(2)) if m.group(2) else 100.0
+        pct = max(0.0, min(100.0, (val / total) * 100.0 if total else 0.0))
+        filled = int(round(pct / 10.0))
+        return f"[{'█' * filled}{'░' * (10 - filled)}] {pct:.0f}%"
+    if cmd == ".alert":
+        body = arg or "SYSTEM OVERDRIVE ENGAGED"
+        return f"⚠️ [SYSTEM ALERT]\n━━━━━━━━━━━━━━━━\n{body}\n━━━━━━━━━━━━━━━━"
+    return None
+
+
+def _handle_tool_command(cmd: str, arg: str) -> str | None:
+    if cmd == ".calc" and arg:
+        try:
+            val = _safe_eval(arg)
+            fmt = str(int(val)) if val == int(val) else f"{val:.6g}"
+            return f"{arg} = {fmt}"
+        except Exception as exc:
+            return f"calc error: {exc}"
+    if cmd == ".pct" and arg:
+        parts = arg.split()
+        try:
+            if len(parts) == 2:
+                a, b = float(parts[0]), float(parts[1])
+                return f"{a}% of {b} = {a * b / 100:.4g} | {a}/{b} = {(a / b * 100 if b else 0):.2f}%"
+        except Exception:
+            pass
+        return None
+    if cmd in (".base", ".hex", ".bin", ".oct") and arg:
+        try:
+            n = int(arg.strip(), 0)
+            return f"DEC: {n} | HEX: {hex(n)} | BIN: {bin(n)} | OCT: {oct(n)}"
+        except Exception:
+            return None
+    if cmd == ".b64" and arg:
+        return base64.b64encode(arg.encode("utf-8")).decode("ascii")
+    if cmd == ".b64d" and arg:
+        try:
+            return base64.b64decode(arg.encode("ascii")).decode("utf-8", errors="replace")
+        except Exception as exc:
+            return f"b64d error: {exc}"
+    if cmd == ".hash" and arg:
+        parts = arg.split(None, 1)
+        algo = parts[0].lower() if len(parts) == 2 and parts[0].lower() in ("md5", "sha1", "sha256", "sha512", "blake2b") else "sha256"
+        data = parts[1] if len(parts) == 2 and algo == parts[0].lower() else arg
+        h = hashlib.new(algo, data.encode("utf-8")).hexdigest()
+        return f"{algo}: `{h}`"
+    if cmd == ".uuid":
+        return str(uuid.uuid4())
+    if cmd == ".pass":
+        length = int(arg) if arg.isdigit() else 16
+        length = max(6, min(64, length))
+        alpha = string.ascii_letters + string.digits + "!@#$%^&*-_"
+        return "".join(secrets.choice(alpha) for _ in range(length))
+    if cmd == ".ts":
+        if not arg or arg.strip().lower() == "now":
+            now = int(time.time())
+            iso = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            return f"Unix: {now} ({iso})"
+        try:
+            ts = int(arg.strip())
+            iso = datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            return f"{ts} → {iso}"
+        except Exception:
+            return None
+    if cmd == ".color" and arg:
+        h = arg.strip().lstrip("#")
+        if len(h) == 6:
+            r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+            return f"#{h.upper()} | rgb({r}, {g}, {b})"
+        return None
+    if cmd == ".cidr" and arg:
+        try:
+            net = ipaddress.ip_network(arg.strip(), strict=False)
+            return f"{net} | broadcast {net.broadcast_address} | mask {net.netmask} | hosts {net.num_addresses}"
+        except Exception as exc:
+            return f"cidr error: {exc}"
+    if cmd == ".conv" and arg:
+        parts = arg.split()
+        if len(parts) == 3:
+            try:
+                v, u1, u2 = float(parts[0]), parts[1].lower(), parts[2].lower()
+                length = {"mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0, "in": 0.0254, "ft": 0.3048, "mi": 1609.344}
+                mass = {"mg": 1e-6, "g": 0.001, "kg": 1.0, "lb": 0.45359237, "oz": 0.0283495}
+                data = {"b": 1, "kb": 1024, "mb": 1024**2, "gb": 1024**3, "tb": 1024**4}
+                for tbl in (length, mass, data):
+                    if u1 in tbl and u2 in tbl:
+                        res = v * tbl[u1] / tbl[u2]
+                        return f"{v:g} {u1} = {res:g} {u2}"
+                if u1 == "c" and u2 == "f":
+                    return f"{v:g}°C = {v * 9/5 + 32:g}°F"
+                if u1 == "f" and u2 == "c":
+                    return f"{v:g}°F = {(v - 32) * 5/9:g}°C"
+            except Exception:
+                pass
+        return None
+    if cmd == ".chmod" and arg:
+        s = arg.strip()
+        if re.fullmatch(r"[0-7]{3}", s):
+            bits = ["---", "--x", "-w-", "-wx", "r--", "r-x", "rw-", "rwx"]
+            return f"{s} → {''.join(bits[int(d)] for d in s)}"
+        return None
+    if cmd == ".json" and arg:
+        try:
+            return "```json\n" + json.dumps(json.loads(arg), indent=2, ensure_ascii=False) + "\n```"
+        except Exception as exc:
+            return f"json error: {exc}"
+    if cmd == ".jsonmin" and arg:
+        try:
+            return json.dumps(json.loads(arg), separators=(",", ":"), ensure_ascii=False)
+        except Exception as exc:
+            return f"json error: {exc}"
+    if cmd == ".urlencode" and arg:
+        return urllib.parse.quote(arg, safe="")
+    if cmd == ".urldecode" and arg:
+        return urllib.parse.unquote(arg)
+    if cmd == ".sed" and arg:
+        m = re.match(r"^/([^/]+)/([^/]*)/(g?)\s+(.+)$", arg, re.S)
+        if m:
+            pat, rep, flags, txt = m.groups()
+            return re.sub(pat, rep, txt, count=0 if flags == "g" else 1)
+        return None
+    if cmd == ".sort" and arg:
+        return "\n".join(sorted(arg.splitlines()))
+    if cmd == ".uniq" and arg:
+        seen = []
+        for l in arg.splitlines():
+            if l not in seen:
+                seen.append(l)
+        return "\n".join(seen)
+    if cmd == ".shuffle" and arg:
+        lines = arg.splitlines()
+        random.shuffle(lines)
+        return "\n".join(lines)
+    if cmd == ".table" and arg:
+        return _format_table(arg)
+    if cmd == ".list" and arg:
+        items = [x.strip() for x in re.split(r"[;\n]", arg) if x.strip()]
+        return "\n".join(f"• {x}" for x in items)
+    if cmd == ".num" and arg:
+        items = [x.strip() for x in re.split(r"[;\n]", arg) if x.strip()]
+        return "\n".join(f"{i + 1}. {x}" for i, x in enumerate(items))
+    if cmd == ".todo" and arg:
+        items = [x.strip() for x in re.split(r"[;\n]", arg) if x.strip()]
+        return "\n".join(f"☐ {x}" for x in items)
+    if cmd == ".jwt" and arg:
+        parts = arg.strip().split(".")
+        if len(parts) >= 2:
+            def _dec(p):
+                p += "=" * (-len(p) % 4)
+                return json.loads(base64.urlsafe_b64decode(p).decode("utf-8", errors="replace"))
+            try:
+                return "```json\n" + json.dumps({"header": _dec(parts[0]), "payload": _dec(parts[1])}, indent=2) + "\n```"
+            except Exception as exc:
+                return f"jwt error: {exc}"
+        return None
+    if cmd == ".http" and arg.isdigit():
+        code = int(arg)
+        return f"HTTP {code}: {_HTTP_CODES.get(code, 'Unknown status')}"
+    if cmd == ".roman" and arg.isdigit():
+        n = int(arg)
+        return _to_roman(n) if 1 <= n <= 3999 else None
+    if cmd == ".spark" and arg:
+        try:
+            nums = [float(x) for x in re.split(r"[\s,;]+", arg.strip()) if x]
+            lo, hi = min(nums), max(nums)
+            span = (hi - lo) or 1.0
+            return "".join(_SPARKS[int(round((v - lo) / span * (len(_SPARKS) - 1)))] for v in nums)
+        except Exception:
+            return None
+    if cmd == ".nato" and arg:
+        return " ".join(_NATO.get(c, c) for c in arg.upper())
+    if cmd == ".plain" and arg:
+        return re.sub(r"[*_`~|]", "", arg)
+    return None
+
+
+def _build_chat_anim_frames(cmd: str, text: str) -> list[str]:
+    """Optional chat-edit animation frames (only for explicit .cmd when cat_chat_anim is ON)."""
+    if cmd == ".type":
+        frames = [text[:i] + "▌" for i in range(1, len(text) + 1, max(1, len(text) // 10))]
+        frames.append(text)
+        return frames
+    if cmd == ".glitch":
+        noise = "#@%&*░▒▓█"
+        frames = []
+        for step in range(4):
+            ratio = (step + 1) / 4.0
+            chars = [
+                ch if (ch.isspace() or random.random() < ratio) else random.choice(noise)
+                for ch in text
+            ]
+            frames.append("".join(chars))
+        frames.append(text)
+        return frames
+    if cmd == ".anime":
+        return [f"🌸 ✨ {text[:max(1, len(text)//2)]} ✨ 🌸", f"✨ {text} ✨", f"🌸 {text} 🌸"]
+    if cmd == ".matrix":
+        glyphs = "ｱｲｳｴｵｶｷｸｹｺ01"
+        f1 = "".join(" " if c.isspace() else random.choice(glyphs) for c in text)
+        return [f"🟢 {f1}", f"🟢 {text[:len(text)//2]}...", text]
+    if cmd == ".load":
+        return [f"[▓░░░░] 20%", f"[▓▓▓░░] 60%", f"[▓▓▓▓▓] 100%\n{text}"]
+    if cmd == ".boom":
+        return ["3...", "2...", "1...", f"💥 {text}"]
+    if cmd == ".hearts":
+        return ["💖", "💖💘💝", f"💖 {text} 💖"]
+    if cmd == ".hack":
+        return ["$ sudo init...", "$ decrypting [OK]", text]
+    if cmd == ".wave":
+        return [f"〰️ {text.upper()} 〰️", f"〰️ {text.lower()} 〰️", text]
+    return [text]
+
+
+# ---------------------------------------------------------------------------
+# Plugin Class
+# ---------------------------------------------------------------------------
+
+class TextStylesPackPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+        self._anim_lock = threading.Lock()
+        self._pending_anim = {}
+
+    def on_plugin_unload(self):
+        self._pending_anim.clear()
+
+    def create_settings(self):
+        style_items = ["Off (Plain Text)"]
+        self._style_ids = ["none"]
+        for cat in STYLE_CATEGORIES:
+            for st in cat["styles"]:
+                style_items.append(f"{cat['title']}: {st['name']} ({st['sample']})")
+                self._style_ids.append(st["id"])
+
+        return [
+            Header(text="Compose Bar Integration"),
+            Switch(
+                key="show_compose_button",
+                text="Show Text Style button next to emoji/stickers",
+                default=True,
+                subtext="Quick categorized menu in the chat input bar. Hides automatically if this plugin is disabled.",
+            ),
+            Switch(
+                key="enable_dot_commands",
+                text="Enable .command prefixes in chat",
+                default=True,
+                subtext="Allow .bold, .vw, .uwu, .zalgo, .calc, .roll, .pop, etc. in outgoing messages.",
+            ),
+            Divider(text="Categories (toggle any group on or off)"),
+            Header(text="1. Text Styles (Fonts, Glitch, Anime, Decorators)"),
+            Switch(
+                key="cat_styles",
+                text="Enable Text Styles category",
+                default=True,
+                subtext="Unicode fonts, Zalgo/Flip/Mock/Leet, UwU/Nya/Shy, Spoiler/Code/Banner/Fix-layout.",
+            ),
+            Header(text="2. Chat Fun & Mini-Games (.pop, .mines, .roll, .8ball, .kao)"),
+            Switch(
+                key="cat_fun",
+                text="Enable Fun & Mini-Games commands",
+                default=True,
+                subtext=".pop, .mines, .roll, .coin, .8ball, .choose, .kao, .bar, .alert",
+            ),
+            Header(text="3. Quick Dev & Math Tools (.calc, .hash, .json, .b64, .ts)"),
+            Switch(
+                key="cat_tools",
+                text="Enable Dev & Math commands",
+                default=True,
+                subtext=".calc, .pct, .base/.hex/.bin, .b64/.b64d, .hash, .uuid, .pass, .ts, .color, .cidr, .chmod, .json, .table, .list, .todo, .jwt",
+            ),
+            Header(text="4. Legacy Chat-Edit Animations (.type, .glitch, .anime)"),
+            Switch(
+                key="cat_chat_anim",
+                text="Enable chat-edit .cmd animations (optional)",
+                default=False,
+                subtext="Only triggers on explicit .type/.glitch/.anime/.load/.boom commands; never alters normal messages. For local client-side visual FX use Settings → Appearance & Glass.",
+            ),
+        ]
+
+    # Public API invoked by xogram C++ compose bar button ---------------------
+
+    def get_ui_categories(self) -> list:
+        if not bool(self.get_setting("cat_styles", True)):
+            return []
+        return STYLE_CATEGORIES
+
+    def get_active_style(self) -> str:
+        val = self.get_setting("active_style", "none")
+        return str(val) if val else "none"
+
+    def set_active_style(self, style_id: str) -> bool:
+        sid = str(style_id or "none")
+        if sid != "none" and sid not in _STYLE_FUNCS:
+            return False
+        self.set_setting("active_style", sid)
+        return True
+
+    def apply_style(self, style_id: str, text: str) -> str:
+        if not text:
+            return text
+        fn = _STYLE_FUNCS.get(str(style_id or ""))
+        if not fn:
+            return text
+        try:
+            return fn(text)
+        except Exception:
+            return text
+
+    # Send hook --------------------------------------------------------------
+
+    def on_send_message_hook(self, account: int, params) -> HookResult:
+        msg = getattr(params, "message", None)
+        if not isinstance(msg, str) or not msg.strip():
+            return HookResult(strategy=HookStrategy.DEFAULT)
+
+        stripped = msg.strip()
+
+        # 1. Explicit dot commands (.cmd <arg>)
+        if stripped.startswith(".") and bool(self.get_setting("enable_dot_commands", True)):
+            parts = stripped.split(None, 1)
+            cmd = parts[0].lower()
+            arg = parts[1] if len(parts) > 1 else ""
+
+            # Category 1: Text Style dot commands
+            if cmd in _CMD_TO_STYLE and bool(self.get_setting("cat_styles", True)):
+                if not arg:
+                    return HookResult(strategy=HookStrategy.DEFAULT)
+                params.message = self.apply_style(_CMD_TO_STYLE[cmd], arg)
+                return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+            # Category 2: Fun & Mini-Games
+            if bool(self.get_setting("cat_fun", True)):
+                res = _handle_fun_command(cmd, arg)
+                if res is not None:
+                    params.message = res
+                    return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+            # Category 3: Dev & Math Tools
+            if bool(self.get_setting("cat_tools", True)):
+                res = _handle_tool_command(cmd, arg)
+                if res is not None:
+                    params.message = res
+                    return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+            # Category 4: Optional legacy chat-edit animations (explicit .cmd only)
+            if (
+                cmd in (".type", ".glitch", ".anime", ".matrix", ".wave", ".load", ".boom", ".hearts", ".hack")
+                and bool(self.get_setting("cat_chat_anim", False))
+                and arg
+            ):
+                frames = _build_chat_anim_frames(cmd, arg)
+                params.message = frames[-1]
+                return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+            return HookResult(strategy=HookStrategy.DEFAULT)
+
+        # 2. Active Text Style chosen from the Compose Bar Style Menu
+        if (
+            not stripped.startswith("/")
+            and not stripped.startswith(".")
+            and bool(self.get_setting("cat_styles", True))
+        ):
+            active = self.get_active_style()
+            if active and active != "none" and active in _STYLE_FUNCS:
+                params.message = self.apply_style(active, msg)
+                return HookResult(strategy=HookStrategy.MODIFY, params=params)
+
+        return HookResult(strategy=HookStrategy.DEFAULT)

@@ -1,0 +1,199 @@
+"""Consolidated Studio Filters Pack for xogram Studio.
+
+Bundles 10 fast local RGBA image filters (Chromatic Aberration, Duotone,
+Grayscale, Invert, Pixelate, Posterize, CRT Scanlines, Sepia, Ink Threshold,
+Vignette) into a single clean plugin.
+"""
+
+import math
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.settings import Divider, Header, Selector
+import xogram_studio
+
+__id__ = "xogram_studio_filters"
+__name__ = "Studio Filters Pack"
+__description__ = (
+    "10 fast local image filters for xogram Studio: Chromatic Aberration, "
+    "Duotone, Grayscale, Invert, Pixelate, Posterize, CRT Scanlines, Sepia, "
+    "Ink Threshold, and Vignette."
+)
+__author__ = "xogram"
+__version__ = "2.0"
+
+
+class StudioFiltersPackPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self._menu_ids = []
+        items = [
+            ("Chromatic Aberration", self._fx_chromatic),
+            ("Duotone Cyber", self._fx_duotone),
+            ("Grayscale", self._fx_grayscale),
+            ("Invert Negative", self._fx_invert),
+            ("Pixelate Mosaic", self._fx_pixelate),
+            ("Posterize Pop", self._fx_posterize),
+            ("CRT Scanlines", self._fx_scanlines),
+            ("Vintage Sepia", self._fx_sepia),
+            ("Ink Threshold", self._fx_threshold),
+            ("Soft Vignette", self._fx_vignette),
+        ]
+        for label, cb in items:
+            mid = self.add_menu_item(
+                MenuItemData(
+                    menu_type=MenuItemType.STUDIO_FILTER,
+                    text=label,
+                    on_click=cb,
+                )
+            )
+            self._menu_ids.append(mid)
+
+    def on_plugin_unload(self):
+        for mid in getattr(self, "_menu_ids", []):
+            self.remove_menu_item(mid)
+        self._menu_ids = []
+
+    def create_settings(self):
+        return [
+            Header(text="Studio Filters Pack"),
+            Selector(
+                key="strength",
+                text="Default filter strength",
+                default=1,
+                items=["Subtle", "Medium", "Strong"],
+            ),
+            Divider(text="All 10 filters appear under Filters → Plugins in xogram Studio."),
+        ]
+
+    def _strength(self) -> int:
+        return int(self.get_setting("strength", 1) or 1)
+
+    def _fx_chromatic(self, ctx: dict):
+        w, h = xogram_studio.size(ctx)
+        if w <= 2 or h <= 0:
+            return
+        shift = min([4, 8, 16][self._strength()], w - 1)
+        data = xogram_studio.pixels(ctx)
+        stride = w * 4
+        sb = shift * 4
+        out = bytearray(data)
+        for y in range(h):
+            row = y * stride
+            for x in range(w):
+                i = row + x * 4
+                lx = max(0, x - shift) * 4 + row
+                rx = min(w - 1, x + shift) * 4 + row
+                out[i] = data[lx]
+                out[i + 2] = data[rx + 2]
+        xogram_studio.save(ctx, out)
+
+    def _fx_duotone(self, ctx: dict):
+        w, h = xogram_studio.size(ctx)
+        data = xogram_studio.pixels(ctx)
+        out = bytearray(data)
+        c0, c1 = (18, 24, 62), (0, 232, 255)
+        for i in range(0, len(out), 4):
+            t = (0.2126 * out[i] + 0.7152 * out[i + 1] + 0.0722 * out[i + 2]) / 255.0
+            out[i] = int(c0[0] + (c1[0] - c0[0]) * t)
+            out[i + 1] = int(c0[1] + (c1[1] - c0[1]) * t)
+            out[i + 2] = int(c0[2] + (c1[2] - c0[2]) * t)
+        xogram_studio.save(ctx, out)
+
+    def _fx_grayscale(self, ctx: dict):
+        data = xogram_studio.pixels(ctx)
+        out = bytearray(data)
+        for i in range(0, len(out), 4):
+            g = int(0.2126 * out[i] + 0.7152 * out[i + 1] + 0.0722 * out[i + 2])
+            out[i] = out[i + 1] = out[i + 2] = g
+        xogram_studio.save(ctx, out)
+
+    def _fx_invert(self, ctx: dict):
+        data = xogram_studio.pixels(ctx)
+        out = bytearray(data)
+        for i in range(0, len(out), 4):
+            out[i] = 255 - out[i]
+            out[i + 1] = 255 - out[i + 1]
+            out[i + 2] = 255 - out[i + 2]
+        xogram_studio.save(ctx, out)
+
+    def _fx_pixelate(self, ctx: dict):
+        w, h = xogram_studio.size(ctx)
+        bs = [6, 12, 20][self._strength()]
+        data = xogram_studio.pixels(ctx)
+        out = bytearray(data)
+        stride = w * 4
+        for by in range(0, h, bs):
+            for bx in range(0, w, bs):
+                si = min(h - 1, by + bs // 2) * stride + min(w - 1, bx + bs // 2) * 4
+                r, g, b, a = data[si], data[si + 1], data[si + 2], data[si + 3]
+                for y in range(by, min(h, by + bs)):
+                    row = y * stride
+                    for x in range(bx, min(w, bx + bs)):
+                        di = row + x * 4
+                        out[di], out[di + 1], out[di + 2], out[di + 3] = r, g, b, a
+        xogram_studio.save(ctx, out)
+
+    def _fx_posterize(self, ctx: dict):
+        levels = [6, 4, 3][self._strength()]
+        step = 255.0 / max(1, levels - 1)
+        lut = bytes(min(255, int(round(round(v / step) * step))) for v in range(256))
+        data = xogram_studio.pixels(ctx)
+        out = bytearray(data)
+        for i in range(0, len(out), 4):
+            out[i] = lut[out[i]]
+            out[i + 1] = lut[out[i + 1]]
+            out[i + 2] = lut[out[i + 2]]
+        xogram_studio.save(ctx, out)
+
+    def _fx_scanlines(self, ctx: dict):
+        w, h = xogram_studio.size(ctx)
+        darken = [0.78, 0.62, 0.45][self._strength()]
+        data = xogram_studio.pixels(ctx)
+        out = bytearray(data)
+        stride = w * 4
+        for y in range(0, h, 3):
+            row = y * stride
+            for x in range(w):
+                i = row + x * 4
+                out[i] = int(out[i] * darken)
+                out[i + 1] = int(out[i + 1] * darken)
+                out[i + 2] = int(out[i + 2] * darken)
+        xogram_studio.save(ctx, out)
+
+    def _fx_sepia(self, ctx: dict):
+        data = xogram_studio.pixels(ctx)
+        out = bytearray(data)
+        for i in range(0, len(out), 4):
+            r, g, b = out[i], out[i + 1], out[i + 2]
+            out[i] = min(255, int(0.393 * r + 0.769 * g + 0.189 * b))
+            out[i + 1] = min(255, int(0.349 * r + 0.686 * g + 0.168 * b))
+            out[i + 2] = min(255, int(0.272 * r + 0.534 * g + 0.131 * b))
+        xogram_studio.save(ctx, out)
+
+    def _fx_threshold(self, ctx: dict):
+        th = [110, 128, 150][self._strength()]
+        data = xogram_studio.pixels(ctx)
+        out = bytearray(data)
+        for i in range(0, len(out), 4):
+            v = 255 if (0.299 * out[i] + 0.587 * out[i + 1] + 0.114 * out[i + 2]) >= th else 0
+            out[i] = out[i + 1] = out[i + 2] = v
+        xogram_studio.save(ctx, out)
+
+    def _fx_vignette(self, ctx: dict):
+        w, h = xogram_studio.size(ctx)
+        amt = [0.45, 0.68, 0.85][self._strength()]
+        data = xogram_studio.pixels(ctx)
+        out = bytearray(data)
+        cx, cy = w * 0.5, h * 0.5
+        max_r = math.hypot(cx, cy) or 1.0
+        stride = w * 4
+        for y in range(h):
+            dy = (y - cy) / max_r
+            row = y * stride
+            for x in range(w):
+                dx = (x - cx) / max_r
+                d = min(1.0, math.hypot(dx, dy) * 1.15)
+                f = max(0.1, 1.0 - amt * (d * d))
+                i = row + x * 4
+                out[i] = int(out[i] * f)
+                out[i + 1] = int(out[i + 1] * f)
+                out[i + 2] = int(out[i + 2] * f)
+        xogram_studio.save(ctx, out)
