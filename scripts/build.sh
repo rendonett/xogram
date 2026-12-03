@@ -69,6 +69,32 @@ else
   echo "== tde2e уже собран ($TD_COMMIT)"
 fi
 
+# --- 1b. whisper.cpp (встроенный офлайн STT без внешних зависимостей) -------
+WHISPER_SRC="$DEPS/whisper.cpp"
+WHISPER_INSTALL="$DEPS/whisper-install"
+if [[ ! -f "$WHISPER_INSTALL/lib/libwhisper.a" ]]; then
+  echo "== whisper.cpp (static)"
+  if [[ ! -d "$WHISPER_SRC/.git" ]]; then
+    git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git "$WHISPER_SRC"
+  fi
+  cmake -S "$WHISPER_SRC" -B "$BUILD/whisper" -G Ninja -Wno-dev \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$WHISPER_INSTALL" \
+    -DBUILD_SHARED_LIBS=OFF \
+    -DWHISPER_BUILD_EXAMPLES=OFF \
+    -DWHISPER_BUILD_TESTS=OFF \
+    -DWHISPER_BUILD_SERVER=OFF \
+    -DGGML_OPENMP=OFF \
+    -DGGML_NATIVE=OFF \
+    -DGGML_AVX2=ON \
+    -DGGML_FMA=ON \
+    -DGGML_F16C=ON
+  cmake --build "$BUILD/whisper" -j "$JOBS"
+  cmake --install "$BUILD/whisper"
+else
+  echo "== whisper.cpp уже собран"
+fi
+
 # --- 2. Клиент --------------------------------------------------------------
 extra=()
 # ccache по умолчанию живёт в ~/.cache — держим его рядом с проектом.
