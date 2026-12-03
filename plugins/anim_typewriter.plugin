@@ -74,6 +74,12 @@ class AnimTypewriterPlugin(BasePlugin):
     def create_settings(self):
         return [
             Header(text="Typewriter Animation"),
+            Switch(
+                key="auto_all",
+                text="Auto-animate ALL outgoing messages (no command needed)",
+                default=False,
+                subtext="When ON, every normal message uses this animation automatically without typing the command",
+            ),
             Input(
                 key="cmd",
                 text="Command prefix",
@@ -145,9 +151,12 @@ class AnimTypewriterPlugin(BasePlugin):
             return HookResult()
         cmd = str(self.get_setting("cmd", ".type") or ".type").strip() or ".type"
         stripped = raw.strip()
-        if not (stripped.startswith(cmd + " ") or stripped.startswith(cmd + "\n")):
+        if stripped.startswith(cmd + " ") or stripped.startswith(cmd + "\n"):
+            text = stripped[len(cmd):].strip()
+        elif bool(self.get_setting("auto_all", False)) and stripped and not stripped.startswith((".", "/")):
+            text = stripped
+        else:
             return HookResult()
-        text = stripped[len(cmd):].strip()
         if not text:
             return HookResult()
 

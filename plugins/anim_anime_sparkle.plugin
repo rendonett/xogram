@@ -78,6 +78,12 @@ class AnimAnimeSparklePlugin(BasePlugin):
     def create_settings(self):
         return [
             Header(text="Anime Sparkle Reveal"),
+            Switch(
+                key="auto_all",
+                text="Auto-animate ALL outgoing messages (no command needed)",
+                default=False,
+                subtext="When ON, every normal message uses this animation automatically without typing the command",
+            ),
             Input(
                 key="cmd",
                 text="Command prefix",
@@ -140,9 +146,12 @@ class AnimAnimeSparklePlugin(BasePlugin):
             return HookResult()
         cmd = str(self.get_setting("cmd", ".anime") or ".anime").strip() or ".anime"
         stripped = raw.strip()
-        if not (stripped.startswith(cmd + " ") or stripped.startswith(cmd + "\n")):
+        if stripped.startswith(cmd + " ") or stripped.startswith(cmd + "\n"):
+            text = stripped[len(cmd):].strip()
+        elif bool(self.get_setting("auto_all", False)) and stripped and not stripped.startswith((".", "/")):
+            text = stripped
+        else:
             return HookResult()
-        text = stripped[len(cmd):].strip()
         if not text:
             return HookResult()
 
