@@ -160,6 +160,15 @@
 
 ## 5. Лог последних изменений (Changelog)
 
+- **2026-12-06 (Noverplay-style мультипровайдерный поиск и стриминг в `xogram Music Hub`)**:
+  - **Единый параллельный поиск по всем источникам (`xogram/music/music_window.cpp`, `music_engine.{h,cpp}`)**:
+    - Вкладка `Discover & Wave` получила панель фильтров провайдеров **`SOURCE: All | TG | SoundCloud | Yandex | Deezer | Local`** и живые счётчики (`N TG · N SC · N YM · N DZ`).
+    - Один запрос параллельно ищет в Telegram Global Music, **SoundCloud API v2** (по пользовательскому `client_id`), **Yandex Music API** (по пользовательскому OAuth-токену) и публичном каталоге **Deezer**.
+  - **Полноформатный стриминг с дисковым кэшированием (`cWorkingDir()/xogram/music/cache/`) и полным EQ/визуализатором (0% DRM-обхода!)**:
+    - **SoundCloud**: резолв `media.transcodings[]` (приоритет `progressive` MP3, автоматический fallback на последовательную сборку сегментов `HLS .m3u8`) → воспроизведение через `libavformat` + 10-band EQ + OpenAL + `ClickSeekBar` + `⬇ Download` + `★ Profile`.
+    - **Yandex Music**: строго незашифрованные MP3/AAC потоки (`tracks/<id>/download-info` → XML-дескриптор → MD5-подпись; **без `encraw` / без обхода DRM**) + кнопка **`❤ Sync Likes`** для импорта лайков в плейлист `❤ Yandex Likes`.
+    - **Универсальный импорт плейлистов по URL (`🌐 Import URL (SC / Yandex / Deezer)`)**: авто-определение ссылки (`soundcloud.com` с батч-гидратацией `/tracks?ids=...`, `music.yandex.ru/users/.../playlists/...` и `/playlists/<uuid>`, `deezer.com/playlist/<id>`).
+    - **Кросс-девайс `.xgpl` и умный фоллбек**: в `.xgpl` сохраняется `providerTrackId` и `source`; при воспроизведении трека из `.xgpl`, CSV или `Artist Card` сначала проверяется локальный файл / прямой провайдер (`SoundCloud` / `Yandex`), затем Telegram Global Music, затем умный поиск по подключённым провайдерам и только в крайнем случае — официальный 30-сек превью.
 - **2026-12-06 (Live EQ в OpenAL + Dotify Music Hub + Live FX-сегменты в голосовых)**:
   - **Живой 10-полосный EQ + реальный спектр на всех треках Telegram (`media/audio/media_audio_loaders.cpp`, `xogram/music/music_engine.{h,cpp}`)**:
     - Врезка `ProcessLiveSongPcm16(...)` прямо перед `alBufferData(...)` в нативном OpenAL-стримере Telegram для `AudioMsgId::Type::Song`: все 10 полос Peaking Biquad EQ (32 Гц – 16 кГц), Bass Boost, Reverb, 8D Spatial и Speed теперь **реально обрабатывают звук любой песни в Telegram в реальном времени** (<50 мс при смене слайдера через мгновенный пере-буфер на текущей миллисекунде) + отдают реальный 24-полосный Goertzel-спектр в визуализатор!
