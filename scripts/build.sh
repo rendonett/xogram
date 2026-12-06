@@ -72,12 +72,34 @@ fi
 # --- 1b. whisper.cpp (встроенный офлайн STT без внешних зависимостей) -------
 WHISPER_SRC="$DEPS/whisper.cpp"
 WHISPER_INSTALL="$DEPS/whisper-install"
-if [[ ! -f "$WHISPER_INSTALL/lib/libwhisper.a" ]]; then
-  echo "== whisper.cpp (static)"
+WHISPER_VK_STAMP="$WHISPER_INSTALL/.vulkan-v1"
+WANT_VULKAN=OFF
+if command -v glslc >/dev/null 2>&1 && [[ -f /usr/include/vulkan/vulkan.h ]]; then
+  WANT_VULKAN=ON
+fi
+if [[ ! -f "$WHISPER_INSTALL/lib/libwhisper.a" ]] \
+   || [[ "$WANT_VULKAN" == "ON" && ! -f "$WHISPER_VK_STAMP" ]]; then
+  echo "== whisper.cpp (static, Vulkan=$WANT_VULKAN)"
   if [[ ! -d "$WHISPER_SRC/.git" ]]; then
     git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git "$WHISPER_SRC"
   fi
+  VK_PREFIX_ARGS=()
+  if [[ "$WANT_VULKAN" == "ON" ]]; then
+    SPIRV_SRC="$DEPS/SPIRV-Headers"
+    SPIRV_INSTALL="$DEPS/spirv-headers-install"
+    if [[ ! -d "$SPIRV_INSTALL/share/cmake/SPIRV-Headers" ]]; then
+      if [[ ! -d "$SPIRV_SRC/.git" ]]; then
+        git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Headers.git "$SPIRV_SRC"
+      fi
+      cmake -S "$SPIRV_SRC" -B "$BUILD/spirv-headers" -G Ninja -Wno-dev \
+        -DCMAKE_INSTALL_PREFIX="$SPIRV_INSTALL"
+      cmake --install "$BUILD/spirv-headers"
+    fi
+    VK_PREFIX_ARGS=(-DCMAKE_PREFIX_PATH="$SPIRV_INSTALL")
+  fi
+  rm -rf "$BUILD/whisper" "$WHISPER_INSTALL"
   cmake -S "$WHISPER_SRC" -B "$BUILD/whisper" -G Ninja -Wno-dev \
+    "${VK_PREFIX_ARGS[@]}" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$WHISPER_INSTALL" \
     -DBUILD_SHARED_LIBS=OFF \
@@ -88,11 +110,15 @@ if [[ ! -f "$WHISPER_INSTALL/lib/libwhisper.a" ]]; then
     -DGGML_NATIVE=OFF \
     -DGGML_AVX2=ON \
     -DGGML_FMA=ON \
-    -DGGML_F16C=ON
+    -DGGML_F16C=ON \
+    -DGGML_VULKAN="$WANT_VULKAN"
   cmake --build "$BUILD/whisper" -j "$JOBS"
   cmake --install "$BUILD/whisper"
+  if [[ "$WANT_VULKAN" == "ON" ]]; then
+    echo "vulkan" > "$WHISPER_VK_STAMP"
+  fi
 else
-  echo "== whisper.cpp уже собран"
+  echo "== whisper.cpp уже собран (Vulkan=$WANT_VULKAN)"
 fi
 
 # --- 2. Клиент --------------------------------------------------------------
