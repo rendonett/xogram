@@ -160,6 +160,25 @@
 
 ## 5. Лог последних изменений (Changelog)
 
+- **2026-12-06 (UX Overhaul Pass 1 & Pass 2 — ребрендинг, интеграция в Telegram, Multi-Track NLE и Music Hub)**:
+  - **Ребрендинг и чистка меню**:
+    - Полностью убрано `AyuGram Desktop` из футера левого меню (`xogram` → `https://t.me/xogramo`) и lang-строк (`xogram_branding.cpp`), с честной подписью `Based on AyuGram Desktop & Telegram Desktop` в настройках (`settings_main.cpp`).
+    - Из левого сайдбара убраны `Command Palette`, `xogram Music` и `VoiceMod & Round Masks` — перенесены в `xogram preferences`; `Command Palette (Ctrl+Shift+P)` сделана отключаемым тумблером (по умолчанию **OFF**).
+  - **Встроенный `VoiceMod & Round Masks` (`xogram/voicemod/`)**:
+    - Переделан из отдельного окна в нативный **`Ui::GenericBox` внутри Telegram** + компактная плавающая таблетка **`🎙 FX` / `🎭 Mask`** прямо рядом с панелью записи голосового и кружочка (ЛКМ — мгновенно вкл/выкл, `⚙`/ПКМ — выбор пресета).
+    - Расширено до **21 пресета голоса** и **16 масок на кружочки** + запись **3 секунд своего реального голоса с микрофона** (`Media::Capture::instance()`) прямо в окне для предпрослушивания любого эффекта на живом голосе!
+  - **Drag-and-Drop и отправка внутри окна (`xogram/ui/in_window_peer_picker.{h,cpp}`)**:
+    - Исправлен Drag-and-Drop в **`xogram Canvas`** (картинки добавляются как новый слой, `.ora/.kra/.psd` открываются как проект) и **`xogram Motion`** (видео/аудио/картинки + `Shift+Drop` для PiP-видео).
+    - Диалог выбора чата/друга при отправке из `Canvas` и `Motion` теперь открывается **модально внутри самого редактора** (`PickRecipientInWindow`), не перехватывая фокус главного окна на `niri`.
+  - **`xogram Motion v3` — Smart Multi-Track NLE + CapCut UX (`xogram/media/video_editor.cpp`)**:
+    - Динамические дорожки **`V1..Vn`** (с `👁` видимостью и `+ V`) и **`A1..An`** (с `M` Mute / `S` Solo и `+ A`) в прокручиваемом таймлайне.
+    - **Умный мульти-трековый парсер (`ProbeAudioStreamsNative`)**: при импорте/дропе видео с несколькими аудиодорожками (например OBS-запись с 3 дорожками: игра + микрофон + Discord) автоматически создаются дорожки `A1..AN` с реальными именами и независимыми волноформами, перетаскиванием, обрезкой, нарезкой Razor и микшированием на превью и рендере.
+    - Полноценный **PiP (картинка в картинке) для видео и мемов** на дорожках `V2..Vn` (`+ PiP`).
+    - **20 настраиваемых CapCut-эффектов** в наглядной 2-колоночной плитке со слайдером интенсивности (`Glitch RGB`, `Shake`, `Zoom Pulse`, `Flash Beat`, `VHS 90s`, `Cyber Neon`, `Thermal`, `8-Bit`, `Dream Glow`, `Comic`, `Mirror X/4×`, `Negative` и др.).
+  - **Интегрированный `xogram Music Hub` (`xogram/music/`, `media/player/media_player_widget.cpp`)**:
+    - Встроен прямо в Telegram (`Ui::GenericBox` 760px) и **открывается кликом по названию трека в верхнем плеере Telegram** (и из настроек `xogram preferences`).
+    - **Живая 2-сторонняя синхронизация с `Media::Player::instance()`**: сразу видит играющий в Telegram трек, управляет Play/Pause/Prev/Next/Seek, рисует живой визуализатор и даёт 1-клик **`★ Profile`** (закрепление играющего трека в профиль Telegram через `savedMusic().save`).
+    - **5 Spicetify-скинов** (`Theme Sync`, `Spotify Dark`, `Liquid Glass`, `Apple Blur`, `Neon Cyber`), живой поиск музыки по всему Telegram (`MTPmessages_SearchGlobal` + `MTP_inputMessagesFilterMusic`), **Умное Радио / Волна (`🔥 My Wave`, `🌙 Chill`, `⚡ Phonk/Gym`, `🎧 Focus`, `🎯 Similar`)**, `.xgpl` плейлисты, 10-полосный EQ и официальное подключение аккаунтов через локальный OAuth2 callback (`Spotify`, `VK`, `Yandex Music`, `SoundCloud`, `YouTube` — без обхода DRM и подделки токенов).
 - **2026-12-06 (Этапы 1–4 — полный цикл)**:
   - **Этап 1**:
     - Собран и статически слинкован `whisper.cpp` с **Vulkan GPU** (`libggml-vulkan.a`, локальные `SPIRV-Headers` в `deps/spirv-headers-install`, авто-fallback на CPU + тумблер `Whisper GPU Acceleration (Vulkan)` в `Appearance & Glass → Voice & Menus`).
