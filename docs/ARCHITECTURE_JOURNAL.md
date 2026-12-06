@@ -160,6 +160,17 @@
 
 ## 5. Лог последних изменений (Changelog)
 
+- **2026-12-06 (Live EQ в OpenAL + Dotify Music Hub + Live FX-сегменты в голосовых)**:
+  - **Живой 10-полосный EQ + реальный спектр на всех треках Telegram (`media/audio/media_audio_loaders.cpp`, `xogram/music/music_engine.{h,cpp}`)**:
+    - Врезка `ProcessLiveSongPcm16(...)` прямо перед `alBufferData(...)` в нативном OpenAL-стримере Telegram для `AudioMsgId::Type::Song`: все 10 полос Peaking Biquad EQ (32 Гц – 16 кГц), Bass Boost, Reverb, 8D Spatial и Speed теперь **реально обрабатывают звук любой песни в Telegram в реальном времени** (<50 мс при смене слайдера через мгновенный пере-буфер на текущей миллисекунде) + отдают реальный 24-полосный Goertzel-спектр в визуализатор!
+  - **Dotify-апгрейд `xogram Music Hub` (`xogram/music/music_window.cpp`)**:
+    - Кастомный **`ClickSeekBar`** (клик в любую точку полосы мгновенно перематывает трек + плавный drag-scrub, круглый хендл с подсветкой при наведении).
+    - Кнопка **`⬇ Download`** (в транспорт-баре и на списке треков) — скачивание играющего/выбранного Telegram-трека файлом на диск, копирование локальных файлов или загрузка превью.
+    - **Карточки артистов (`👤 Artist`) + глобальный поиск каталога**: легальный публичный `Deezer Public API` (без API-ключей и без обхода DRM!) — фото артиста, фан-база, альбомы, Топ-25 треков; при нажатии Play/Download сначала ищется полная версия в Telegram (`MTPmessages_SearchGlobal`), иначе проигрывается официальный 30-сек превью.
+    - **Легальный импорт библиотек и кросс-девайс `.xgpl`**: импорт из `.xgpl`, **Exportify/Spotify `.csv`**, **`.m3u/.m3u8`**, **`.txt`** (`Artist - Title`) и публичных ссылок **Deezer Playlist URL** (`api.deezer.com/playlist/<id>`) + `⚡ Match in TG` для авто-гидратации на втором устройстве.
+    - **Оптимизация UI**: 0% нагрузки визуализатора на паузе, батч-обновление списков (`setUpdatesEnabled(false/true)`), чистый современный стиль.
+  - **Live FX-сегменты при записи голосового (`xogram/voicemod/`, `history_view_voice_record_bar.{h,cpp}`)**:
+    - Опциональный режим **`Live FX segments`** (вкл/выкл в окне VoiceMod): нажатие на таблетку **`🎙 FX`** во время записи ГС фиксирует точную временную отметку (`_recordingSamples / 48000`); участки с выключенным эффектом остаются 100% чистым голосом, а включённые участки обрабатываются выбранным эффектом с плавным 15 мс кроссфейдом на стыках (без щелчков).
 - **2026-12-06 (UX Overhaul Pass 1 & Pass 2 — ребрендинг, интеграция в Telegram, Multi-Track NLE и Music Hub)**:
   - **Ребрендинг и чистка меню**:
     - Полностью убрано `AyuGram Desktop` из футера левого меню (`xogram` → `https://t.me/xogramo`) и lang-строк (`xogram_branding.cpp`), с честной подписью `Based on AyuGram Desktop & Telegram Desktop` в настройках (`settings_main.cpp`).
