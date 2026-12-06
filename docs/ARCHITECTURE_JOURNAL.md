@@ -28,10 +28,11 @@
 
 | Upstream-файл (`client/Telegram/SourceFiles/...`) | Что добавлено (`xogram`) |
 |---|---|
-| `CMakeLists.txt` | Подключение `SourceFiles/xogram/*`, статика `libwhisper.a`/`libggml*.a` |
-| `window/window_main_menu.cpp` | Пункты меню `Appearance & Glass`, `xogram Canvas`, `xogram Motion`, `Notes`, `Plugins`, `tg-ws-proxy` |
-| `history/view/history_view_context_menu.cpp` | Вызовы `Xogram::Notes/ChatAi/Studio/Convert/LinkDownload/Plugins::FillMessageMenu(...)` |
-| `history/view/controls/history_view_voice_record_bar.{h,cpp}` | `StopType::Transcribe`, `transcribeVoiceRequests()`, кнопка-таблетка `TranscribePillButton` (стиль/цвет/радиус из `VoiceUiConfig`) |
+| `CMakeLists.txt` | Подключение `SourceFiles/xogram/*` (включая `voicemod/`, `music/`), статика `libwhisper.a`/`libggml-vulkan.a`/`libggml*.a` |
+| `window/window_main_menu.cpp` | Пункты меню `Appearance & Glass`, `xogram Canvas`, `xogram Motion`, `xogram Music`, `VoiceMod & Round Masks`, `Notes`, `Plugins`, `tg-ws-proxy` |
+| `history/view/history_view_context_menu.cpp` | Вызовы `Xogram::Notes/ChatAi/Studio/Music/Convert/LinkDownload/Plugins::FillMessageMenu(...)` |
+| `history/view/controls/history_view_voice_record_bar.{h,cpp}` | `StopType::Transcribe`, `transcribeVoiceRequests()`, `TranscribePillButton`, асинхронная обработка исходящих голосовых через `Xogram::VoiceMod::ProcessVoiceOgg` |
+| `ui/controls/round_video_recorder.cpp` | Реалтайм-хук `Xogram::VoiceMod::ApplyActiveRoundFx` в `prepareFrame()` (живое превью) и `encodeVideoFrame()` (H.264 запись кружочка) |
 | `history/view/controls/history_view_compose_controls.cpp` | `ComposeFxOverlay` (частицы/спрайты набора, удаления, отправки, клика, Combo HUD), `VoiceTranscribeBanner` (5 анимаций), кнопка `TextStyleButton` возле иконки эмодзи |
 | `history/view/history_view_list_widget.cpp` | Подложка анимированного фона (`Xogram::Appearance`), Liquid Glass бабблы (`appearance_bubbles.cpp`), Click Ripple |
 | `boxes/send_files_box.cpp` | Кнопки `xogram Motion`, `xogram Canvas`, `Universal Converter`, `Send As` |
@@ -159,7 +160,23 @@
 
 ## 5. Лог последних изменений (Changelog)
 
-- **2026-12-04 (текущая сессия)**:
+- **2026-12-06 (Этапы 1–4 — полный цикл)**:
+  - **Этап 1**:
+    - Собран и статически слинкован `whisper.cpp` с **Vulkan GPU** (`libggml-vulkan.a`, локальные `SPIRV-Headers` в `deps/spirv-headers-install`, авто-fallback на CPU + тумблер `Whisper GPU Acceleration (Vulkan)` в `Appearance & Glass → Voice & Menus`).
+    - Создан единый движок стилизации `ResolveUiSurfaceTheme` + `PaintThemedSurface` и применён ко всем окнам/меню `xogram`: `TranscribePill`, `VoiceTranscribeBanner`, кнопка `Aa`, `Command Palette`, `Universal Converter`, `tg-ws-proxy` Box, `Sticker Pack Studio`.
+  - **Этап 2**:
+    - **`xogram Motion v2`**: дорожка оверлеев **`V2`** (PNG/стикеры/мемы с перетаскиванием, ресайзом и инспектором), **магнитный Snap (`🧲 Snap`)** с вертикальной направляющей, **Motion Keyframes (`Start → End`)** со smoothstep easing, настоящая отправка **Telegram Round Video Note** (`sendVoiceMessage(..., round=true)`).
+    - **`xogram Canvas v2`**: мягкий **стабилизатор кисти (`Smooth`) включён по умолчанию** (`xogram/editor/tools.h`), сетка композиции **Rule-of-Thirds (`3×3`)** на холсте и в шапке документа.
+  - **Этап 3 — `xogram VoiceMod & Round Masks Studio` (`xogram/voicemod/`)**:
+    - 14 встроенных пресетов голоса + модульный DSP-конструктор (гранулярный Pitch Shift, Formant, RingMod Robot, Radio, Megaphone, Schroeder Reverb, Echo, Bass, 8-Bit, Vibrato, 8D) + встроенный демо-сэмпл для предпрослушивания + `.xgvoice` экспорт/импорт/шаринг + авто-обработка исходящих OGG/Opus голосовых.
+    - 12 реалтайм видеофильтров + 10 AR-масок (включая загрузку своих PNG/WebP) + сглаженный авто-трекинг лица + живой 30 FPS превью-кружочек + `.xgmask` экспорт/импорт/шаринг + врезка в `RoundVideoRecorder` (превью + H.264 запись).
+  - **Этап 4 — `xogram Music` (`xogram/music/`)**:
+    - Встроенный кастомизируемый плеер на `libavcodec` + OpenAL, **10-полосный параметрический Biquad EQ** (32 Hz – 16 kHz, 8 пресетов) + Speed (Slowed/Nightcore), Reverb, Bass, 8D.
+    - Живой **24-полосный реальный аудио-визуализатор** (Goertzel-спектр, 4 режима: Neon Bars, Mirror Spectrum, Wave Ribbon, Circular Pulse).
+    - Загрузка локального трека **в профиль Telegram** (`MTPaccount_SaveMusic` через Saved Messages), импорт музыки из профиля Telegram, 1-клик отправка трека другу.
+    - Децентрализованные общие плейлисты **`.xgpl`** (экспорт/импорт/шаринг в чат + `🎵 Open xogram Playlist (.xgpl)` прямо в ПКМ по сообщению!).
+    - Легальные коннекторы сервисов (Telegram Profile, VK, SoundCloud, Spotify, Yandex Music — официальный OAuth и публичные ссылки без обхода DRM).
+- **2026-12-04**:
   - По умолчанию скрыты пункты плагинов из ПКМ по сообщениям (`voiceUi.showPluginMessageMenu = false`) + добавлен тумблер в `Appearance & Glass → Voice & Menus`.
   - Усилена офлайн-расшифровка `LocalWhisper`: новая модель по умолчанию **`ggml-small-q5_1.bin` (182 МБ)**, добавлен выбор `Base / Small / Large-v3-Turbo` и языка (`Auto / RU / EN / UK`), добавлены RMS/Peak-нормализация, 250ms padding по краям и Beam Search (`beam_size=2`).
   - Добавлена полная кастомизация дизайна и анимаций таблетки/баннера расшифровки (`Voice & Menus`: синхронизация с темой, 4 стиля, радиус, 5 анимаций).
