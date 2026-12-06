@@ -160,6 +160,15 @@
 
 ## 5. Лог последних изменений (Changelog)
 
+- **2026-12-07 (Двухкомпонентная архитектура `xogram-music-api` на NL VPS + `PlaybackResolver` и `Wave` в клиенте)**:
+  - **Сервер `server/xogram-music-api/` (Go 1.27 + SQLite WAL, статический бинарь 12 МБ, ~10 МБ RAM на NL VPS)**:
+    - Развёрнут под системным юзером `xogram-music`, `systemd` (`MemoryHigh=384M`, `MemoryMax=512M`, `TasksMax=128`), слушает `127.0.0.1:8780`, наружу через существующий Caddy `https://194.147.221.8:2096/xogram-music/*` (без касания 443/tcp, 3x-ui и остальных контейнеров).
+    - Эндпоинты: `GET /v1/search` (Deezer + iTunes + LRCLIB + MusicBrainz параллельно, 3s таймаут на провайдера, кэш только `ok`+непусто, `ETag`/`304`), `GET /v1/suggest`, `GET /v1/lyrics` (LRCLIB `.lrc`), `POST/GET/PATCH /v1/imports` (асинхронные возобновляемые джобы, парсеры `.m3u/.m3u8/.pls/.json/.txt/.csv` вкл. UTF-16LE/BE BOM, 4 МБ кап, `TrackMatcher` ISRC → `SearchRanker` с 3–5 кандидатами на `review`), `POST /v1/wave` (`seeds`/`now`/`queue`, `mood`, `language: any|ru|foreign`, `excludes` до 100, ListenBrainz + Last.fm + Deezer Related).
+    - Модуль `internal/ranker` покрыт 25 юнит-тестами (`Artist - Title`, `Title - Artist`, `ё/е`, `(Official Video)`, штрафы за мусор только при отсутствии слова в запросе, дедупликация по ISRC и `±3s`).
+  - **Тонкий клиент `xogram` (`xogram/music/music_resolver.{h,cpp}`, `music_taste.{h,cpp}`, `music_api_client.{h,cpp}`, `music_window.cpp`)**:
+    - **`PlaybackResolver` (`SelectBestFullCandidate`)**: строго **запрещает** молчаливое воспроизведение 30-секундных превью и голосовых (`voice`), жёстко отбрасывает `<45с` для треков `>60с` и мусор (`cover/slowed/live/remix/minus`), кэширует связки `CanonicalTrack -> PlayableSource` в локальном SQLite WAL (`music_state.db`). Если полный файл не найден — честно пишет «Полная версия не найдена» и показывает отдельную явную кнопку `▶ Превью 30с`.
+    - **UI поиска и волны**: дебаунс 300 мс + `search_generation_id` + отмена устаревших запросов, вкладки `Все (TopResult) | Треки | Артисты | Альбомы | Плейлисты | По тексту`, `📜 Текст` (LRCLIB), `⚡ Smart Import (Server Review)`, `🌊 Моя волна`, `📻 Радио по треку` (с сохранением `context_queue`), `TasteProfile` (SQLite WAL), preload за 15–20 с до конца трека, автодогрузка очереди при `<=3` треках и мгновенный `👎 Дизлайк` (`dropDisliked` с разбором коллабов и защитой `queued: true`).
+    - 9/9 нативных C++ юнит-тестов (`music_resolver_test.cpp`) пройдены.
 - **2026-12-06 (Noverplay-style мультипровайдерный поиск и стриминг в `xogram Music Hub`)**:
   - **Единый параллельный поиск по всем источникам (`xogram/music/music_window.cpp`, `music_engine.{h,cpp}`)**:
     - Вкладка `Discover & Wave` получила панель фильтров провайдеров **`SOURCE: All | TG | SoundCloud | Yandex | Deezer | Local`** и живые счётчики (`N TG · N SC · N YM · N DZ`).

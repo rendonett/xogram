@@ -1,0 +1,27 @@
+[Unit]
+Description=xogram Music Metadata, Import & Wave API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=xogram-music
+Group=xogram-music
+EnvironmentFile=/etc/xogram-music-api/.env
+ExecStart=/opt/xogram-music-api/xogram-music-api
+WorkingDirectory=/var/lib/xogram-music-api
+Restart=on-failure
+RestartSec=3
+
+# Resource & security hardening
+MemoryHigh=384M
+MemoryMax=512M
+TasksMax=128
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/xogram-music-api
+
+[Install]
+WantedBy=multi-user.target
