@@ -27,14 +27,7 @@ class PomodoroTimerPlugin(BasePlugin):
 
     def on_plugin_load(self):
         self.add_on_send_message_hook()
-        self._menu_id = self.add_menu_item(
-            MenuItemData(
-                menu_type=MenuItemType.DRAWER_MENU,
-                text="Pomodoro Timer",
-                on_click=self._on_drawer_click,
-                item_id="xogram_pomodoro_toggle",
-            )
-        )
+        self._menu_id = None
 
     def on_plugin_unload(self):
         self.remove_on_send_message_hook()
