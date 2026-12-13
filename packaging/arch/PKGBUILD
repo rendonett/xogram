@@ -1,34 +1,49 @@
-# Системный пакет из уже собранного дерева (сначала ./scripts/build.sh):
-#   cd packaging/arch && makepkg -si
+# Системный пакет Arch Linux из уже собранного дерева (сначала ./scripts/build.sh):
+#   cd packaging/arch && makepkg -f         # собрать xogram-*.pkg.tar.zst для друзей
+#   cd packaging/arch && makepkg -si        # собрать и поставить себе
 # Пересборки здесь нет — пакуется build/client в /usr.
 
 _root="$(realpath "$startdir/../..")"
 
 pkgname=xogram
-pkgver=7.2.9.r27113.gb32f54405f
+pkgver=7.4.7.r30035.gf8479f1bbc
 pkgrel=1
-pkgdesc="Telegram client with exteraGram-compatible plugins, based on AyuGram Desktop"
+pkgdesc="Telegram Desktop client with exteraGram plugins, xogram Music, Notes, Studio & offline Whisper"
 arch=('x86_64')
-url="https://github.com/AyuGram/AyuGramDesktop"
+url="https://t.me/xogramo"
 license=('GPL-3.0-or-later WITH OpenSSL-exception')
 depends=(
-  abseil-cpp ada cmark-gfm ffmpeg glib2 hunspell kcoreaddons libavif libfido2
-  libheif libjpeg-turbo libjxl libpipewire libsrtp libvpx libxcb libxcomposite
-  libxdamage libxext libxfixes libxkbcommon libxrandr libxtst lz4 minizip openal
-  openh264 openssl opus pipewire qt6-base qt6-declarative qt6-imageformats
-  qt6-svg qt6-wayland rnnoise tlottie xxhash libtg_owt python
-  # libraries exteraGram ships for plugins
+  # Direct shared-library dependencies (verified via readelf -d)
+  abseil-cpp cairo ffmpeg fontconfig glib2 glibc hunspell icu kcoreaddons
+  libavif libfido2 libheif libjpeg-turbo libjxl libpipewire libsrtp libvpx
+  libx11 libxcb libxcomposite libxdamage libxext libxfixes libxkbcommon
+  libxrandr libxtst lz4 minizip openal openh264 openssl opus pango pipewire
+  python qt6-base qt6-declarative qt6-imageformats qt6-svg qt6-wayland
+  rnnoise vulkan-icd-loader wayland xxhash zlib
+  # Runtime / dlopen features: embedded WebView (Music login + Mini Apps), Music streaming, desktop portals
+  webkit2gtk-4.1 yt-dlp xdg-desktop-portal
+  # Python packages bundled/expected by exteraGram-compatible plugins
   python-pip python-requests python-beautifulsoup4 python-lxml python-packaging
   python-pillow python-yaml
 )
 makedepends=(cmake git)
-optdepends=('xdg-desktop-portal: desktop integration')
+optdepends=(
+  'hunspell-ru: Russian spellchecking'
+  'hunspell-en_us: English spellchecking'
+  'deno: JS runtime for yt-dlp YouTube extraction'
+  'gst-plugins-good: extra audio/video codecs in embedded WebView'
+)
+provides=('xogram')
+conflicts=('xogram-bin' 'xogram-git')
 options=(!strip !debug)
 
 pkgver() {
   cd "$_root/client"
+  local tag
+  tag="$(git describe --tags --abbrev=0 2>/dev/null | sed 's|.*/||; s/^v//')"
+  [[ -n "$tag" ]] || tag="7.4.7"
   printf "%s.r%s.g%s" \
-    "$(git describe --tags --abbrev=0 | sed 's/^v//')" \
+    "$tag" \
     "$(git rev-list --count HEAD)" \
     "$(git rev-parse --short HEAD)"
 }
