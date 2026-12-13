@@ -1,0 +1,320 @@
+name: Release (Windows Portable & Linux AppImage)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version tag (e.g. 7.5.3)'
+        required: true
+        default: '7.5.3'
+      draft:
+        description: 'Publish as draft GitHub Release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  PYTHON_EMBED_VERSION: '3.12.9'
+
+jobs:
+  windows-portable:
+    name: Windows x64 Portable (.zip)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: cmd
+
+    steps:
+      - name: Free runner disk space
+        shell: pwsh
+        run: |
+          $before = (Get-PSDrive C).Free / 1GB
+          Get-Service docker -ErrorAction SilentlyContinue | Stop-Service -ErrorAction SilentlyContinue
+          Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "$env:LOCALAPPDATA\Docker", "C:\Program Files\PostgreSQL", "C:\PostgreSQL", "C:\Program Files\MongoDB", "C:\Program Files\MySQL", "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\tools\kotlinc", "C:\tools\php", "C:\tools\Apache24", "C:\tools\nginx-*", "C:\selenium", "C:\Program Files\R", "C:\rtools*", "C:\Program Files\Google\Chrome*", "C:\Program Files\Mozilla Firefox*" -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host ('Disk free: {0:N1} GB -> {1:N1} GB' -f $before, ((Get-PSDrive C).Free / 1GB))
+          exit 0
+
+      - name: Resolve version
+        shell: bash
+        run: |
+          VER="${{ inputs.version }}"
+          if [[ -z "$VER" ]]; then VER="${GITHUB_REF_NAME#v}"; fi
+          echo "RELEASE_VER=$VER" >> "$GITHUB_ENV"
+
+      - name: Prepare TBuild directory layout
+        run: |
+          mkdir %userprofile%\TBuild\Libraries
+          mklink /d %GITHUB_WORKSPACE%\TBuild %userprofile%\TBuild
+          echo TBUILD=%GITHUB_WORKSPACE%\TBuild>>%GITHUB_ENV%
+          echo LibrariesPath=%GITHUB_WORKSPACE%\TBuild\Libraries\win64>>%GITHUB_ENV%
+
+      - name: Checkout xogram (with client & submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          path: TBuild\xogram
+
+      - name: Read Windows SDK version & cache key
+        shell: bash
+        run: |
+          DOCPATH="$TBUILD/xogram/client/docs/building-win.md"
+          SDK="$(grep "SDK version" "$DOCPATH" | sed -r 's/.*\*\*(.*)\*\* SDK version.*/\1/')"
+          echo "SDK=$SDK" >> "$GITHUB_ENV"
+          KEY="$(sha256sum "$TBUILD/xogram/client/Telegram/build/prepare/prepare.py" | awk '{print $1}')-$SDK"
+          echo "CACHE_KEY=$KEY" >> "$GITHUB_ENV"
+          git config --global user.email "release@xogram.local"
+          git config --global user.name "xogram-ci"
+
+      - name: Setup MSVC x64 toolchain
+        uses: Eden-CI/msvc-dev-cmd@master
+        with:
+          arch: x64
+          sdk: ${{ env.SDK }}
+
+      - name: Setup Python & pybind11 for embedded runtime
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_EMBED_VERSION }}
+          architecture: x64
+
+      - name: Install pybind11 & Python plugin/ws_proxy packages
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pybind11[global] requests beautifulsoup4 lxml packaging pillow pyyaml httpx h2 certifi cryptography
+          $pybindDir = python -c "import pybind11; print(pybind11.get_cmake_dir())"
+          echo "PYBIND11_DIR=$pybindDir" >> $env:GITHUB_ENV
+
+      - name: Cache upstream Windows ThirdParty & Libraries
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.TBUILD }}\ThirdParty
+            ${{ env.LibrariesPath }}
+          key: win64-deps-${{ env.CACHE_KEY }}
+          restore-keys: win64-deps-
+
+      - name: Prepare upstream tdesktop Windows libraries
+        run: |
+          set CARGO_INCREMENTAL=0
+          %TBUILD%\xogram\client\Telegram\build\prepare\win.bat skip-release silent
+
+      - name: Build static whisper.cpp (Windows MSVC x64)
+        shell: pwsh
+        run: |
+          $wSrc = "$env:TBUILD\whisper.cpp"
+          $wBuild = "$env:TBUILD\whisper-build"
+          $wInstall = "$env:TBUILD\xogram\deps\whisper-install"
+          if (-not (Test-Path "$wInstall\lib\whisper.lib")) {
+            git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git $wSrc
+            cmake -S $wSrc -B $wBuild -G Ninja -DCMAKE_BUILD_TYPE=Release `
+              -DCMAKE_INSTALL_PREFIX="$wInstall" `
+              -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_EXAMPLES=OFF `
+              -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF `
+              -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
+            cmake --build $wBuild --parallel
+            cmake --install $wBuild
+          }
+
+      - name: Configure & build xogram.exe (Release x64)
+        env:
+          XOGRAM_API_ID: ${{ secrets.XOGRAM_API_ID }}
+          XOGRAM_API_HASH: ${{ secrets.XOGRAM_API_HASH }}
+        run: |
+          cd %TBUILD%\xogram\client\Telegram
+          set API_ID=%XOGRAM_API_ID%
+          if "%API_ID%"=="" set API_ID=2040
+          set API_HASH=%XOGRAM_API_HASH%
+          if "%API_HASH%"=="" set API_HASH=b18441a1ff607e10a989891a5462e627
+          call configure.bat x64 ^
+            -D TDESKTOP_API_ID=%API_ID% ^
+            -D TDESKTOP_API_HASH=%API_HASH% ^
+            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
+            -D pybind11_DIR=%PYBIND11_DIR% ^
+            -D XOGRAM_WHISPER_INSTALL=%TBUILD%\xogram\deps\whisper-install
+          cmake --build ..\out --config Release --target Telegram --parallel
+
+      - name: Assemble self-contained Windows Portable archive
+        shell: pwsh
+        run: |
+          $outDir = "$env:TBUILD\xogram\client\out\Release"
+          $stage = "$env:GITHUB_WORKSPACE\xogram-windows-x64-portable"
+          New-Item -ItemType Directory -Force -Path "$stage\tools", "$stage\python", "$stage\bundled_plugins", "$stage\tdata" | Out-Null
+
+          # 1. Main executable & Qt/WebView2/runtime modules
+          $exe = if (Test-Path "$outDir\xogram.exe") { "$outDir\xogram.exe" } else { "$outDir\Telegram.exe" }
+          Copy-Item $exe "$stage\xogram.exe"
+          if (Test-Path "$outDir\modules") { Copy-Item -Recurse "$outDir\modules" "$stage\modules" }
+          Get-ChildItem "$outDir\*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination $stage
+
+          # 2. Standalone embedded Python stdlib + site-packages + xogram_runtime + xogram_ws_proxy (tg-ws-proxy)
+          $pyRoot = python -c "import sys; print(sys.base_prefix)"
+          $pyTag = python -c "import sys; print(f'{sys.version_info.major}{sys.version_info.minor}')"
+          Copy-Item "$pyRoot\python*.dll" "$stage\" -ErrorAction SilentlyContinue
+          Copy-Item "$pyRoot\vcruntime*.dll" "$stage\" -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path "$stage\python_home" | Out-Null
+          Copy-Item "$pyRoot\python.exe" "$stage\python_home\python.exe" -ErrorAction SilentlyContinue
+          Copy-Item "$pyRoot\python*.dll" "$stage\python_home\" -ErrorAction SilentlyContinue
+          Copy-Item "$pyRoot\vcruntime*.dll" "$stage\python_home\" -ErrorAction SilentlyContinue
+          Copy-Item -Recurse "$pyRoot\Lib" "$stage\python_home\Lib"
+          Copy-Item -Recurse "$pyRoot\DLLs" "$stage\python_home\DLLs"
+          Remove-Item -Recurse -Force "$stage\python_home\Lib\test", "$stage\python_home\Lib\tkinter", "$stage\python_home\Lib\idlelib", "$stage\python_home\Lib\ensurepip" -ErrorAction SilentlyContinue
+          @(
+            "python_home/Lib"
+            "python_home/Lib/site-packages"
+            "python_home/DLLs"
+            "python"
+            "."
+            "import site"
+          ) -join "`r`n" | Set-Content -Encoding ASCII "$stage\python$pyTag._pth"
+          Copy-Item -Recurse "$env:TBUILD\xogram\client\Telegram\SourceFiles\xogram\python\*" "$stage\python\"
+          Copy-Item "$env:TBUILD\xogram\client\Telegram\SourceFiles\mtproto\scheme\api.tl" "$stage\python\xogram_runtime\api.tl"
+
+          # 3. Bundled plugins (strictly *.plugin, zero *.key)
+          Get-ChildItem "$env:TBUILD\xogram\plugins\*.plugin" | Copy-Item -Destination "$stage\bundled_plugins\"
+
+          # 4. Portable yt-dlp.exe & ffmpeg.exe for xogram Music + Converter
+          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile "$stage\tools\yt-dlp.exe"
+          $ffZip = "$env:RUNNER_TEMP\ffmpeg.zip"
+          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile $ffZip
+          Expand-Archive -Path $ffZip -DestinationPath "$env:RUNNER_TEMP\ff" -Force
+          $ffBin = Get-ChildItem "$env:RUNNER_TEMP\ff" -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+          if ($ffBin) { Copy-Item $ffBin.FullName "$stage\tools\ffmpeg.exe" }
+
+          # 5. Hygiene check: zero signing keys / secrets / caches
+          Get-ChildItem $stage -Recurse -Include "*.key","*.pyc","__pycache__",".env" | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          $leaked = @(Get-ChildItem $stage -Recurse -Include "*.key",".env").Count
+          if ($leaked -ne 0) { throw "Security check failed: found $leaked secret file(s) in portable staging dir!" }
+
+          $zipName = "xogram-v$env:RELEASE_VER-windows-x64-portable.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath "$env:GITHUB_WORKSPACE\$zipName" -CompressionLevel Optimal
+          Get-FileHash "$env:GITHUB_WORKSPACE\$zipName" -Algorithm SHA256 | Format-List
+
+      - name: Upload Windows Portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable
+          path: xogram-v*-windows-x64-portable.zip
+
+  linux-appimage:
+    name: Linux Universal AppImage (x86_64)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Resolve version
+        run: |
+          VER="${{ inputs.version }}"
+          if [[ -z "$VER" ]]; then VER="${GITHUB_REF_NAME#v}"; fi
+          echo "RELEASE_VER=$VER" >> "$GITHUB_ENV"
+
+      - name: Free runner disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+
+      - name: Checkout xogram (with client & submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Prepare official Rocky Linux 8 (old-glibc) build container
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-jinja2 patchelf zstd
+          cd client/Telegram/build/docker/centos_env
+          DOCKERFILE=$(DEBUG= LTO= /usr/bin/python3 gen_dockerfile.py)
+          echo "$DOCKERFILE" > Dockerfile
+          rm -rf __pycache__
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build base container image (cached)
+        uses: docker/build-push-action@v6
+        with:
+          context: client/Telegram/build/docker/centos_env
+          load: true
+          tags: xogram:centos_env
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build xogram + static whisper.cpp inside old-glibc container
+        env:
+          XOGRAM_API_ID: ${{ secrets.XOGRAM_API_ID }}
+          XOGRAM_API_HASH: ${{ secrets.XOGRAM_API_HASH }}
+        run: |
+          API_ID="${XOGRAM_API_ID:-2040}"
+          API_HASH="${XOGRAM_API_HASH:-b18441a1ff607e10a989891a5462e627}"
+          docker run --rm \
+            -v "$PWD:/src" \
+            -e API_ID="$API_ID" -e API_HASH="$API_HASH" \
+            xogram:centos_env bash -lc '
+              set -euo pipefail
+              # Install pybind11 + Python plugin/ws_proxy packages inside container
+              python3 -m pip install --no-cache-dir pybind11 requests beautifulsoup4 lxml packaging pillow pyyaml httpx h2 certifi cryptography
+              PYBIND_DIR=$(python3 -c "import pybind11; print(pybind11.get_cmake_dir())")
+              # Build static whisper.cpp
+              git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper.cpp
+              cmake -S /tmp/whisper.cpp -B /tmp/whisper-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_INSTALL_PREFIX=/src/deps/whisper-install \
+                -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_EXAMPLES=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF \
+                -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
+              cmake --build /tmp/whisper-build -j"$(nproc)"
+              cmake --install /tmp/whisper-build
+              # Configure & build xogram
+              cmake -S /src/client -B /tmp/xogram-build -G Ninja \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_INSTALL_PREFIX=/src/dist \
+                -DTDESKTOP_API_ID="$API_ID" \
+                -DTDESKTOP_API_HASH="$API_HASH" \
+                -DDESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+                -Dpybind11_DIR="$PYBIND_DIR" \
+                -DXOGRAM_WHISPER_INSTALL=/src/deps/whisper-install
+              cmake --build /tmp/xogram-build -j"$(nproc)"
+              cmake --install /tmp/xogram-build --strip
+              # Package universal AppImage inside old-glibc container (bundle yt-dlp + static ffmpeg)
+              curl -sSL -o /src/dist/bin/yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux"
+              chmod +x /src/dist/bin/yt-dlp
+              curl -sSL -o /tmp/ffmpeg.tar.xz "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz"
+              tar -xJf /tmp/ffmpeg.tar.xz -C /tmp && cp /tmp/ffmpeg-master-latest-linux64-gpl/bin/ffmpeg /src/dist/bin/ffmpeg && chmod +x /src/dist/bin/ffmpeg
+              rm -rf /tmp/ffmpeg.tar.xz /tmp/ffmpeg-master-latest-linux64-gpl
+              /src/packaging/appimage/build-appimage.sh /src/dist "/src/xogram-v'"$RELEASE_VER"'-linux-x86_64.AppImage"
+            '
+
+      - name: Upload Linux AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-appimage
+          path: xogram-v*-linux-x86_64.AppImage
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [windows-portable, linux-appimage]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-files
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', inputs.version) }}
+          name: xogram ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', inputs.version) }}
+          draft: ${{ github.event_name == 'workflow_dispatch' && inputs.draft || false }}
+          generate_release_notes: true
+          files: release-files/*

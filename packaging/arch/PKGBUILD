@@ -7,8 +7,8 @@
 _root="$(realpath "$startdir/../..")"
 
 pkgname=xogram
-pkgver=7.4.7.r30035.gf8479f1bbc
-pkgrel=2
+pkgver=7.5.3.r30682.g18a1c39b31
+pkgrel=1
 pkgdesc="Telegram Desktop client with exteraGram plugins, xogram Music, Notes, Studio & offline Whisper (self-contained codecs)"
 arch=('x86_64')
 url="https://t.me/xogramo"
@@ -42,7 +42,7 @@ pkgver() {
   cd "$_root/client"
   local tag
   tag="$(git describe --tags --abbrev=0 2>/dev/null | sed 's|.*/||; s/^v//')"
-  [[ -n "$tag" ]] || tag="7.4.7"
+  [[ -n "$tag" ]] || tag="7.5.3"
   printf "%s.r%s.g%s" \
     "$tag" \
     "$(git rev-list --count HEAD)" \

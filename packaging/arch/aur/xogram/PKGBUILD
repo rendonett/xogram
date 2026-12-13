@@ -1,0 +1,59 @@
+# Maintainer: Ren <https://t.me/xogramo>
+# Build-from-source AUR package (`yay -S xogram`)
+# Compiles xogram from source directly on the user's machine.
+
+pkgname=xogram
+pkgver=7.5.3
+pkgrel=1
+pkgdesc="Telegram Desktop client (v7.5.3) with exteraGram plugins, xogram Music, Notes, Studio, tg-ws-proxy & offline Whisper"
+arch=('x86_64')
+url="https://github.com/YOUR_GITHUB_USER/xogram"
+license=('GPL-3.0-or-later WITH OpenSSL-exception')
+depends=(
+  abseil-cpp brotli cairo ffmpeg fontconfig glib2 glibc gnutls hunspell icu
+  kcoreaddons lcms2 libavif libfido2 libheif libjpeg-turbo libjxl libpipewire
+  librsvg libsrtp libssh libva libvdpau libvpx libwebp libx11 libxcb
+  libxcomposite libxdamage libxext libxfixes libxkbcommon libxrandr libxtst
+  lz4 minizip nss ocl-icd openal openh264 openssl opus pango pipewire python
+  qt6-base qt6-declarative qt6-imageformats qt6-svg qt6-wayland rnnoise
+  vulkan-icd-loader wayland xxhash zlib
+  webkit2gtk-4.1 yt-dlp xdg-desktop-portal
+  python-pip python-requests python-beautifulsoup4 python-lxml python-packaging
+  python-pillow python-yaml
+)
+makedepends=(
+  base-devel boost boost-libs cargo cmake git glib2-devel gobject-introspection
+  gperf microsoft-gsl ninja pybind11 qt6-shadertools range-v3 rust tl-expected
+  vulkan-headers
+)
+optdepends=(
+  'hunspell-ru: Russian spellchecking'
+  'hunspell-en_us: English spellchecking'
+  'deno: faster JS extraction for yt-dlp on YouTube Music'
+  'gst-plugins-good: extra audio/video codecs in embedded WebView'
+)
+provides=('xogram')
+conflicts=('xogram-bin' 'xogram-git')
+source=("git+${url}.git#tag=v${pkgver}")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$srcdir/xogram"
+  git submodule update --init --recursive
+}
+
+build() {
+  cd "$srcdir/xogram"
+  # Users building locally can override XOGRAM_API_ID / XOGRAM_API_HASH in env;
+  # falls back to Telegram Desktop's public test/open keys if not provided.
+  export XOGRAM_API_ID="${XOGRAM_API_ID:-2040}"
+  export XOGRAM_API_HASH="${XOGRAM_API_HASH:-b18441a1ff607e10a989891a5462e627}"
+  JOBS="${JOBS:-$(nproc)}" ./scripts/build.sh
+}
+
+package() {
+  cd "$srcdir/xogram"
+  DESTDIR="$pkgdir" cmake --install build/client --prefix /usr --strip
+  sed -i 's|^Exec=.*|Exec=/usr/bin/xogram|' \
+    "$pkgdir/usr/share/dbus-1/services/org.xogram.desktop.service"
+}

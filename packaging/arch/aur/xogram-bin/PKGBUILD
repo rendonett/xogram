@@ -1,0 +1,68 @@
+# Maintainer: Ren <https://t.me/xogramo>
+# Prebuilt binary AUR package (`yay -S xogram-bin`)
+# Downloads the official self-contained AppImage from GitHub Releases and extracts
+# it into /opt/xogram (works on Arch without requiring FUSE2 and without breaking
+# on Qt/Python/libjxl rolling updates).
+
+pkgname=xogram-bin
+pkgver=7.5.3
+pkgrel=1
+pkgdesc="Telegram Desktop client (v7.5.3) with exteraGram plugins, xogram Music, Notes, Studio, tg-ws-proxy & offline Whisper (prebuilt)"
+arch=('x86_64')
+url="https://github.com/YOUR_GITHUB_USER/xogram"
+license=('GPL-3.0-or-later WITH OpenSSL-exception')
+depends=(
+  alsa-lib fontconfig glibc hicolor-icon-theme libglvnd libx11 libxcb
+  libxkbcommon pipewire vulkan-icd-loader wayland xdg-desktop-portal
+  webkit2gtk-4.1
+)
+optdepends=(
+  'hunspell-ru: Russian spellchecking'
+  'hunspell-en_us: English spellchecking'
+  'deno: faster JS extraction for yt-dlp on YouTube Music'
+)
+provides=('xogram')
+conflicts=('xogram' 'xogram-git')
+options=(!strip !debug)
+source=(
+  "xogram-${pkgver}-x86_64.AppImage::${url}/releases/download/v${pkgver}/xogram-v${pkgver}-linux-x86_64.AppImage"
+)
+sha256sums=('SKIP') # Update via `updpkgsums` after publishing GitHub Release v7.5.3
+
+prepare() {
+  chmod +x "xogram-${pkgver}-x86_64.AppImage"
+  rm -rf squashfs-root
+  "./xogram-${pkgver}-x86_64.AppImage" --appimage-extract >/dev/null
+}
+
+package() {
+  install -dm755 "$pkgdir/opt/xogram" "$pkgdir/usr/bin"
+  cp -a "$srcdir/squashfs-root/." "$pkgdir/opt/xogram/"
+
+  cat > "$pkgdir/usr/bin/xogram" << 'EOF'
+#!/usr/bin/env bash
+exec /opt/xogram/AppRun "$@"
+EOF
+  chmod 755 "$pkgdir/usr/bin/xogram"
+
+  if [[ -f "$pkgdir/opt/xogram/usr/share/applications/org.xogram.desktop.desktop" ]]; then
+    install -Dm644 "$pkgdir/opt/xogram/usr/share/applications/org.xogram.desktop.desktop" \
+      "$pkgdir/usr/share/applications/org.xogram.desktop.desktop"
+    sed -i 's|^Exec=.*xogram|Exec=/usr/bin/xogram|' \
+      "$pkgdir/usr/share/applications/org.xogram.desktop.desktop"
+  fi
+  if [[ -f "$pkgdir/opt/xogram/usr/share/dbus-1/services/org.xogram.desktop.service" ]]; then
+    install -Dm644 "$pkgdir/opt/xogram/usr/share/dbus-1/services/org.xogram.desktop.service" \
+      "$pkgdir/usr/share/dbus-1/services/org.xogram.desktop.service"
+    sed -i 's|^Exec=.*|Exec=/usr/bin/xogram|' \
+      "$pkgdir/usr/share/dbus-1/services/org.xogram.desktop.service"
+  fi
+  if [[ -d "$pkgdir/opt/xogram/usr/share/icons/hicolor" ]]; then
+    install -dm755 "$pkgdir/usr/share/icons"
+    cp -a "$pkgdir/opt/xogram/usr/share/icons/hicolor" "$pkgdir/usr/share/icons/"
+  fi
+  if [[ -f "$pkgdir/opt/xogram/usr/share/metainfo/org.xogram.desktop.metainfo.xml" ]]; then
+    install -Dm644 "$pkgdir/opt/xogram/usr/share/metainfo/org.xogram.desktop.metainfo.xml" \
+      "$pkgdir/usr/share/metainfo/org.xogram.desktop.metainfo.xml"
+  fi
+}

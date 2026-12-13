@@ -151,11 +151,13 @@ xogram/
 - [x] Редактор: заливка, выделение и трансформация (сдвиг, масштаб, поворот, отмена), сетка и направляющие
 - [x] Заметки: граф связей (как в Obsidian: локальный режим, теги, перетаскивание, масштаб)
 
-## Этап 9 — Дистрибуция
+## Этап 9 — Дистрибуция ✅ (подготовлено к публикации)
 
-- [ ] AUR-пакет `xogram-git` / `xogram`
-- [ ] CI (GitHub Actions): сборка на каждый push, кэш
-- [ ] (позже) Windows-сборка — см. `docs/platforms.md`
+- [x] Самодостаточный Arch-пакет (`packaging/arch/PKGBUILD` + `bundle-libs.py`, 78 приватных `.so` в `/usr/lib/xogram/`)
+- [x] AUR-пакеты: `packaging/arch/aur/xogram/PKGBUILD` (из исходников) и `packaging/arch/aur/xogram-bin/PKGBUILD` (готовый билд)
+- [x] CI (`.github/workflows/release.yml`): автоматическая сборка Windows x64 Portable `.zip` и универсального Linux AppImage (Rocky Linux 8) + `SHA256SUMS.txt`
+- [x] Кроссплатформенная готовность Windows Portable: `PYTHONHOME`, `tg-ws-proxy`, `whisper.cpp` MSVC, браузерные куки Windows, портативные `tools/yt-dlp.exe` и `tools/ffmpeg.exe`
+- [ ] Публикация репозитория на GitHub, подстановка `YOUR_GITHUB_USER` в AUR PKGBUILD и первый тег `v7.5.3`
 
 ---
 
@@ -170,14 +172,11 @@ API плагинов exteraGram остаётся (это интерфейс, к�
 ./scripts/port-tdesktop.sh v7.3.4    # перенос в отдельную ветку port-v7.3.4
 ```
 
-Состояние на 30.10.2026: xogram основан на tdesktop **7.2.9**, официальная последняя **7.3.4**
-(1614 коммитов). Пробное слияние: 68 конфликтных файлов (≈20 служебных: `.github`, `.agents`,
-ресурсы Windows/macOS; остальное — места, где AyuGram правил tdesktop). Для 7.3.x также
-появилась новая зависимость сборки — `wallet-engine` (Rust).
+Состояние на 14.12.2026: xogram портирован на официальный tdesktop **v7.5.3** (вкладка **News**, музыка в сторисах с интеграцией xogram Music, WebRTC M159, единый `libtdesktop_rust.a`).
 
-- [ ] Перенос tdesktop 7.3.x (когда понадобится)
+- [x] Перенос tdesktop `v7.3.x → v7.4.7 → v7.5.3`
 - [x] Свой Telegram-канал [@xogramo](https://t.me/xogramo), ссылка в настройках xogram
-- [x] Не ходить на серверы AyuGram за бейджами (`RCManager` отключён, 01.11.2026); свои бейджи — позже
+- [x] Не ходить на серверы AyuGram за бейджами (`RCManager` отключён, 01.11.2026); задел под свои бейджи и обмен локальными NFT-подарками между клиентами xogram (`xogram_fake_nft_vault.json` v2)
 
 ## Риски и правила
 

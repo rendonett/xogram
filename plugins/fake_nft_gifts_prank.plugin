@@ -1,34 +1,117 @@
-"""Visual NFT Star Gifts booster and animated .mint showcase prank plugin for xogram."""
+"""Fake NFT Star Gifts & Native Craft Studio plugin for xogram.
+
+Client-side visual sandbox for Telegram Star Gifts, Collectible NFT upgrades,
+and Telegram 7.5.3's native Craft Studio — zero real Telegram Stars spent.
+"""
 
 from __future__ import annotations
 
+import base64
+import json
+import os
 import random
+import re
 import threading
 import time
+from typing import Any, Optional
 
 from base_plugin import BasePlugin, HookResult, HookStrategy, MenuItemData, MenuItemType
-from client_utils import edit_message
+from client_utils import edit_message, get_selected_account, get_user_config, send_request
 from ui.bulletin import BulletinHelper
-from ui.settings import Divider, Header, Input, Selector, Switch
+from ui.settings import Divider, Header, Input, Selector, Switch, Text
+from xogram_runtime import native, schema, tl
 
 __id__ = "xogram_fake_nft_gifts"
-__name__ = "Fake NFT Gifts Prank"
-__description__ = "Locally boosts Saved Star Gifts via TL_payments_getSavedStarGifts and adds animated .mint <gift> NFT cards."
+__name__ = "Fake NFT Gifts & Craft Studio"
+__description__ = (
+    "Local visual Star Gifts vault with native Telegram NFT upgrade confetti, "
+    "3D Craft Studio forging, real catalog TGS models/backdrops, and .gift/.nft/.craftpack/.mint."
+)
 __author__ = "xogram"
-__version__ = "1.0"
+__version__ = "2.0"
+
+_VAULT_SCHEMA_VERSION = 2
+_SYNTH_MSG_ID_BASE = 900_000_000
+_SYNTH_GIFT_ID_BASE = 9_100_000_000_000
 
 _RARITY_PRESETS = [
-    ("Mythic Holo (0.1%)", "0.1%", "Mythic", "420 TON"),
-    ("Legendary Gold (0.5%)", "0.5%", "Legendary", "185 TON"),
-    ("Cosmic Neon (1.2%)", "1.2%", "Epic", "74 TON"),
-    ("Random Roll", "", "", ""),
+    ("Mythic Holo (0.1%)", "0.1%", "Mythic", "420 TON", 1, "legendary"),
+    ("Legendary Gold (0.5%)", "0.5%", "Legendary", "185 TON", 5, "legendary"),
+    ("Cosmic Epic (1.2%)", "1.2%", "Epic", "74 TON", 12, "epic"),
+    ("Rare Frost (2.5%)", "2.5%", "Rare", "32 TON", 25, "rare"),
+    ("Random Roll", "", "", "", 0, "random"),
 ]
-_MODELS = ["Cyber Plush Pepe", "Golden Durov Cap", "Holo Star Crown", "Obsidian Diamond", "Neon Cat Ears", "Astral Dragon"]
-_BACKDROPS = ["Midnight Sapphire", "Pure Gold Foil", "Cyberpunk Magenta", "Emerald Matrix", "Crimson Void"]
-_SYMBOLS = ["⚡ Lightning", "👑 Crown", "💎 Diamond", "🌸 Sakura", "🔥 Phoenix"]
+
+_FALLBACK_MODELS = [
+    "Cyber Plush Pepe",
+    "Golden Durov Cap",
+    "Holo Star Crown",
+    "Obsidian Diamond",
+    "Neon Cat Ears",
+    "Astral Dragon",
+    "Diamond Skull",
+    "Quantum Watch",
+]
+
+_FALLBACK_BACKDROPS = [
+    ("Midnight Sapphire", 101, 0x1E3A8A, 0x0B1026, 0x60A5FA, 0xDBEAFE, 12),
+    ("Pure Gold Foil", 102, 0xCA8A04, 0x422006, 0xFDE047, 0xFEF9C3, 5),
+    ("Cyberpunk Magenta", 103, 0x9D174D, 0x2E0720, 0xF472B6, 0xFCE7F3, 8),
+    ("Emerald Matrix", 104, 0x047857, 0x022C22, 0x34D399, 0xD1FAE5, 10),
+    ("Crimson Void", 105, 0x991B1B, 0x1F0609, 0xF87171, 0xFEE2E2, 6),
+    ("Arctic Aurora", 106, 0x0F766E, 0x0B1E2D, 0x5EEAD4, 0xCCFBF1, 15),
+    ("Obsidian Velvet", 107, 0x27272A, 0x09090B, 0xA1A1AA, 0xF4F4F5, 2),
+]
+
+_FALLBACK_SYMBOLS = [
+    "Lightning",
+    "Crown",
+    "Diamond",
+    "Sakura",
+    "Phoenix",
+    "Nova Star",
+]
 
 
-def _extract_sent_msg_id(response, expected_text: str) -> int:
+def _slugify(text: str) -> str:
+    clean = re.sub(r"[^A-Za-z0-9]+", "", str(text or ""))
+    return clean[:24] or "XogramGift"
+
+
+def _encode_tl(obj: Any) -> str:
+    if obj is None:
+        return ""
+    try:
+        return base64.b64encode(obj.serialize()).decode("ascii")
+    except Exception:
+        return ""
+
+
+def _decode_tl(raw_b64: str) -> Any:
+    if not raw_b64:
+        return None
+    try:
+        data = base64.b64decode(raw_b64.encode("ascii"))
+        return schema().parse(data)
+    except Exception:
+        return None
+
+
+def _make_rarity(tier: str, permille: int = 10) -> Any:
+    TL = schema().by_name
+    key = (tier or "").lower()
+    if key == "legendary" and "TL_starGiftAttributeRarityLegendary" in TL:
+        return TL["TL_starGiftAttributeRarityLegendary"]()
+    if key == "epic" and "TL_starGiftAttributeRarityEpic" in TL:
+        return TL["TL_starGiftAttributeRarityEpic"]()
+    if key == "rare" and "TL_starGiftAttributeRarityRare" in TL:
+        return TL["TL_starGiftAttributeRarityRare"]()
+    if key == "uncommon" and "TL_starGiftAttributeRarityUncommon" in TL:
+        return TL["TL_starGiftAttributeRarityUncommon"]()
+    return TL["TL_starGiftAttributeRarity"](permille=max(1, int(permille or 10)))
+
+
+def _extract_sent_msg_id(response: Any, expected_text: str) -> int:
     if response is None:
         return 0
     if type(response).__name__ == "TL_updateShortSentMessage":
@@ -52,107 +135,1179 @@ def _extract_sent_msg_id(response, expected_text: str) -> int:
     return fallback_id
 
 
+def _input_gift_key(inp: Any) -> tuple[str, Any]:
+    """Extract lookup key from TL_inputSavedStarGift*."""
+    tname = type(inp).__name__
+    if tname == "TL_inputSavedStarGiftUser":
+        return ("msg_id", int(getattr(inp, "msg_id", 0) or 0))
+    if tname == "TL_inputSavedStarGiftSlug":
+        return ("slug", str(getattr(inp, "slug", "") or ""))
+    if tname == "TL_inputSavedStarGiftChat":
+        return ("saved_id", int(getattr(inp, "saved_id", 0) or 0))
+    return ("unknown", None)
+
+
 class FakeNftGiftsPrankPlugin(BasePlugin):
     def on_plugin_load(self):
         self._lock = threading.Lock()
-        self._pending: list[dict] = []
+        self._pending_mint: list[dict] = []
+        self._pending_saved_req: dict[int, dict] = {}
+        self._pending_preview_gid: dict[int, int] = {}
         self._stop = threading.Event()
-        self.add_hook("TL_payments_getSavedStarGifts")
-        self.add_hook("TL_messages_sendMessage")
+        self._vault_path = os.path.join(native.impl.paths()["data"], "xogram_fake_nft_vault.json")
+        self._vault = self._load_vault()
+
+        # Passive catalog & preview caches + profile / craft / upgrade hooks
+        self._hooks = [
+            "TL_payments_getStarGifts",
+            "TL_payments_getSavedStarGifts",
+            "TL_payments_getStarGiftUpgradePreview",
+            "TL_payments_getStarGiftUpgradeAttributes",
+            "TL_payments_upgradeStarGift",
+            "TL_payments_getCraftStarGifts",
+            "TL_payments_craftStarGift",
+            "TL_payments_getUniqueStarGift",
+            "TL_payments_saveStarGift",
+            "TL_payments_toggleStarGiftsPinnedToTop",
+            "TL_payments_getStarsStatus",
+            "TL_users_getFullUser",
+            "TL_messages_sendMessage",
+        ]
+        for h in self._hooks:
+            self.add_hook(h)
         self.add_on_send_message_hook()
-        self._menu_id = self.add_menu_item(
-            MenuItemData(
-                menu_type=MenuItemType.PROFILE_ACTION_MENU,
-                text="Showcase Fake NFT Upgrade ✨",
-                subtext="Preview collectible gift boost",
-                on_click=self._on_profile_click,
-            )
-        )
+
+        self._menu_ids: list[str] = []
+        self._menu_ids.append(self.add_menu_item(MenuItemData(
+            menu_type=MenuItemType.PROFILE_ACTION_MENU,
+            text="🎁 Fake NFT Vault & Craft Studio",
+            subtext="Локальные подарки, апгрейд и крафт (0 Stars)",
+            on_click=self._on_profile_click,
+        )))
+        self._menu_ids.append(self.add_menu_item(MenuItemData(
+            menu_type=MenuItemType.DRAWER_MENU,
+            text="🎁 Fake NFT Gifts Studio",
+            subtext="Выдать, улучшить или скрафтить фейк-подарок",
+            on_click=self._on_drawer_click,
+        )))
 
     def on_plugin_unload(self):
         if hasattr(self, "_stop"):
             self._stop.set()
         if hasattr(self, "_lock"):
             with self._lock:
-                self._pending.clear()
-        self.remove_hook("TL_payments_getSavedStarGifts")
-        self.remove_hook("TL_messages_sendMessage")
+                self._pending_mint.clear()
+                self._pending_saved_req.clear()
+        for h in getattr(self, "_hooks", []):
+            self.remove_hook(h)
         self.remove_on_send_message_hook()
-        if getattr(self, "_menu_id", None):
-            self.remove_menu_item(self._menu_id)
-            self._menu_id = None
+        for mid in getattr(self, "_menu_ids", []):
+            self.remove_menu_item(mid)
+        self._menu_ids = []
 
+    # ------------------------------------------------------------------
+    # Vault persistence (schema_version=2, ready for future xogram peer sync)
+    # ------------------------------------------------------------------
+    def _default_vault(self) -> dict:
+        return {
+            "schema_version": _VAULT_SCHEMA_VERSION,
+            "owner_id": 0,
+            "next_msg_id": _SYNTH_MSG_ID_BASE + 1,
+            "next_serial": 1,
+            "xogram_badge": {
+                "enabled": False,
+                "label": "✦ xogram",
+                "tier": "founder",
+            },
+            "catalog": {},               # str(gift_id) -> {"id", "title", "stars", "tl_b64"}
+            "attributes_by_gift_id": {},  # str(gift_id) -> {"models": [b64], "patterns": [b64], "backdrops": [b64]}
+            "gifts": [],                 # list of local vault gift records
+            "craft_history": [],
+        }
+
+    def _load_vault(self) -> dict:
+        try:
+            if os.path.isfile(self._vault_path):
+                with open(self._vault_path, "r", encoding="utf-8") as fh:
+                    raw = json.load(fh)
+                if isinstance(raw, dict):
+                    base = self._default_vault()
+                    base.update(raw)
+                    base["schema_version"] = _VAULT_SCHEMA_VERSION
+                    return base
+        except Exception as exc:
+            self.log.warning("Vault load failed: %s", exc)
+        return self._default_vault()
+
+    def _save_vault_locked(self):
+        try:
+            os.makedirs(os.path.dirname(self._vault_path), exist_ok=True)
+            tmp = self._vault_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(self._vault, fh, ensure_ascii=False, indent=2)
+            os.replace(tmp, self._vault_path)
+        except Exception as exc:
+            self.log.warning("Vault save failed: %s", exc)
+
+    def _self_user_info(self, account: Optional[int] = None) -> dict:
+        acc = get_selected_account() if account is None else int(account)
+        try:
+            info = native.impl.self_user(acc) or {}
+            if info.get("id"):
+                return info
+        except Exception:
+            pass
+        try:
+            uid = int(get_user_config(acc).getClientUserId() or 0)
+            if uid:
+                return {"id": uid, "first_name": "xogram", "last_name": "", "username": ""}
+        except Exception:
+            pass
+        return {"id": int(self._vault.get("owner_id") or 1), "first_name": "xogram", "last_name": "", "username": ""}
+
+    def _self_id(self, account: Optional[int] = None) -> int:
+        uid = int(self._self_user_info(account).get("id") or 0)
+        if uid > 0:
+            self._vault["owner_id"] = uid
+        return uid or 1
+
+    # ------------------------------------------------------------------
+    # Settings UI (native xogram Settings Box)
+    # ------------------------------------------------------------------
     def create_settings(self):
+        with self._lock:
+            active_gifts = [g for g in self._vault["gifts"] if not g.get("burned")]
+            reg_cnt = sum(1 for g in active_gifts if not g.get("upgraded"))
+            nft_cnt = sum(1 for g in active_gifts if g.get("upgraded"))
+            craft_cnt = sum(1 for g in active_gifts if g.get("crafted"))
+            cat_cnt = len(self._vault.get("catalog", {}))
+
         return [
-            Header(text="Fake NFT Gifts Prank"),
+            Header(text="Fake NFT Gifts & Craft Studio (локально · 0 Stars)"),
             Switch(
                 key="hook_enabled",
-                text="Boost Saved Star Gifts locally",
+                text="Включить локальное хранилище подарков",
                 default=True,
-                subtext="Inflates gift count & marks saved gifts collectible in your client",
+                subtext=(
+                    f"В профиле: {reg_cnt} обычных · {nft_cnt} NFT ({craft_cnt} скрафчено) · "
+                    f"каталог: {cat_cnt} подарков"
+                ),
             ),
-            Input(
-                key="boost_count",
-                text="Display gift count",
-                default="777",
-                subtext="Minimum total gifts displayed in TL_payments_getSavedStarGifts",
+            Switch(
+                key="guaranteed_craft",
+                text="100% шанс успешного крафта",
+                default=True,
+                subtext="Выключи для реалистичных шансов Telegram (25% на каждый NFT, 4 шт = 100%)",
             ),
             Switch(
                 key="pin_all",
-                text="Mark gifts as pinned & upgradeable",
-                default=True,
-                subtext="Locally sets can_upgrade / pinned_to_top flags on saved gifts",
+                text="Помечать реальные подарки как улучшаемые (превью)",
+                default=False,
+                subtext="Локально включает can_upgrade=True (upgrade_stars=0) на реальных подарках в профиле",
             ),
-            Divider(),
-            Header(text="Animated .mint Showcase"),
+            Switch(
+                key="xogram_badge_enabled",
+                text="Локальный бейдж xogram в био",
+                default=False,
+                subtext="Визуально добавляет тег xogram (готова схема для взаимной видимости между клиентами)",
+            ),
             Input(
-                key="cmd",
-                text="Mint command",
-                default=".mint",
-                subtext="Usage: .mint Plush Pepe",
+                key="xogram_badge_label",
+                text="Текст бейджа xogram",
+                default="✦ xogram",
+                subtext="Показывается локально в профиле",
+            ),
+            Divider(text="Быстрые действия (сразу появятся в профиле)"),
+            Text(
+                text="🔄 Загрузить реальный каталог подарков и NFT-модели Telegram",
+                subtext="Бесплатный read-only запрос — подтянет настоящие TGS-стикеры и фоны",
+                accent=True,
+                on_click=self._action_sync_catalog,
+            ),
+            Text(
+                text="🎁 Выдать обычный подарок (можно улучшить кнопкой Upgrade)",
+                subtext="Открой профиль → Подарки → нажми «Улучшить» для родной анимации апгрейда!",
+                on_click=self._action_grant_regular,
+            ),
+            Text(
+                text="✨ Сминтить готовый коллекционный NFT-подарок",
+                subtext="Сразу с моделью, фоном, символом и кнопкой «Крафт»",
+                on_click=self._action_grant_nft,
+            ),
+            Text(
+                text="⚒️ Выдать набор ×4 одинаковых NFT для Крафт-Студии",
+                subtext="Открой любой из 4 NFT в профиле → «Крафт» → запустится нативная 3D-ковка Telegram 7.5.3!",
+                accent=True,
+                on_click=self._action_grant_craft_pack,
+            ),
+            Text(
+                text="🗑️ Очистить все локальные фейк-подарки",
+                subtext="Удаляет только локальный кэш плагина, реальные подарки не трогает",
+                red=True,
+                on_click=self._action_clear_vault,
+            ),
+            Divider(text="Опциональный визуальный буст"),
+            Switch(
+                key="fake_stars_enabled",
+                text="Локальный баланс Stars (визуал)",
+                default=False,
+                subtext="Изменяет только отображаемую цифру в окне баланса Stars",
+            ),
+            Input(
+                key="fake_stars_amount",
+                text="Количество Stars для отображения",
+                default="25000",
             ),
             Selector(
                 key="rarity_idx",
-                text="NFT rarity preset",
+                text="Редкость при минте / апгрейде",
                 default=0,
                 items=[r[0] for r in _RARITY_PRESETS],
             ),
+            Input(
+                key="cmd",
+                text="Команда анимированной карточки в чат",
+                default=".mint",
+                subtext="Также работают локальные команды: .gift, .nft, .craftpack",
+            ),
             Switch(
                 key="animate_mint",
-                text="Animate minting sequence",
+                text="Анимация карточки .mint в чате",
                 default=True,
-                subtext="Plays a live minting & trait-roll animation before showing card",
             ),
         ]
 
+    # ------------------------------------------------------------------
+    # Interactive Actions & Catalog Sync
+    # ------------------------------------------------------------------
     def _on_profile_click(self, context):
-        cnt = self._boost_count()
-        BulletinHelper.show_success(f"✨ NFT Vault Boost Active — {cnt:,} Collectible Gifts!")
-
-    def _boost_count(self) -> int:
-        raw = str(self.get_setting("boost_count", "777") or "777")
-        digits = "".join(ch for ch in raw if ch.isdigit())
+        with self._lock:
+            active = [g for g in self._vault["gifts"] if not g.get("burned")]
+        BulletinHelper.show_success(
+            f"🎁 Fake NFT Vault: {len(active)} подарков (команды: .gift / .nft / .craftpack)"
+        )
         try:
-            return max(1, min(999_999, int(digits or "777")))
-        except ValueError:
-            return 777
+            native.impl.open_plugin_settings(__id__)
+        except Exception:
+            pass
 
+    def _on_drawer_click(self, context):
+        try:
+            native.impl.open_plugin_settings(__id__)
+        except Exception:
+            self._on_profile_click(context)
+
+    def _action_sync_catalog(self, *_args):
+        acc = get_selected_account()
+        try:
+            TL = schema().by_name
+            req = TL["TL_payments_getStarGifts"](hash=0)
+        except Exception as exc:
+            BulletinHelper.show_error(f"Схема TL недоступна: {exc}")
+            return
+
+        BulletinHelper.show_info("🔄 Загружаем каталог подарков Telegram…")
+
+        def _on_catalog(resp, err):
+            if err is not None or resp is None:
+                BulletinHelper.show_error(f"Не удалось загрузить каталог: {err}")
+                return
+            cached = self._ingest_catalog(resp)
+            # Prefetch upgrade attributes for top upgradeable gifts (read-only)
+            with self._lock:
+                upgradeable = [
+                    int(gid)
+                    for gid, item in self._vault.get("catalog", {}).items()
+                    if item.get("upgradeable")
+                ][:6]
+            for gid in upgradeable:
+                self._prefetch_upgrade_preview(acc, gid)
+            BulletinHelper.show_success(
+                f"✅ Каталог синхронизирован: {cached} подарков · подгружаем модели NFT…"
+            )
+
+        send_request(req, _on_catalog, account=acc)
+
+    def _prefetch_upgrade_preview(self, account: int, gift_id: int):
+        try:
+            TL = schema().by_name
+            req = TL["TL_payments_getStarGiftUpgradePreview"](gift_id=int(gift_id))
+            send_request(
+                req,
+                lambda resp, err: self._ingest_upgrade_attributes(gift_id, resp) if (err is None and resp is not None) else None,
+                account=account,
+            )
+        except Exception:
+            pass
+
+    def _action_grant_regular(self, *_args):
+        rec = self.grant_regular_gift(account=get_selected_account())
+        BulletinHelper.show_success(
+            f"🎁 Выдан подарок «{rec['title']}»! Открой Профиль → Подарки и жми «Улучшить»."
+        )
+
+    def _action_grant_nft(self, *_args):
+        rec = self.grant_unique_nft(account=get_selected_account())
+        BulletinHelper.show_success(
+            f"✨ Сминчен NFT «{rec['title']} #{rec['num']}» ({rec['model_name']} / {rec['backdrop_name']})!"
+        )
+
+    def _action_grant_craft_pack(self, *_args):
+        recs = self.grant_craft_bundle(account=get_selected_account(), count=4)
+        BulletinHelper.show_success(
+            f"⚒️ Выдано {len(recs)}× NFT «{recs[0]['title']}»! Открой любой в профиле → «Крафт»."
+        )
+
+    def _action_clear_vault(self, *_args):
+        with self._lock:
+            self._vault["gifts"] = []
+            self._vault["craft_history"] = []
+            self._save_vault_locked()
+        BulletinHelper.show_success("🗑️ Локальное хранилище фейк-подарков очищено.")
+
+    # ------------------------------------------------------------------
+    # Catalog & Attribute Ingestion (real Telegram TGS / models / backdrops)
+    # ------------------------------------------------------------------
+    def _ingest_catalog(self, response: Any) -> int:
+        gifts = getattr(response, "gifts", None) or []
+        if not gifts:
+            return 0
+        added = 0
+        with self._lock:
+            cat = self._vault.setdefault("catalog", {})
+            for g in gifts:
+                if type(g).__name__ != "TL_starGift":
+                    continue
+                gid = int(getattr(g, "id", 0) or 0)
+                if not gid:
+                    continue
+                b64 = _encode_tl(g)
+                if not b64:
+                    continue
+                title = str(getattr(g, "title", None) or f"Star Gift #{gid % 10000}")
+                stars = int(getattr(g, "stars", 25) or 25)
+                upgradeable = bool(
+                    getattr(g, "upgrade_stars", None)
+                    or getattr(g, "upgrade_variants", None)
+                    or getattr(g, "limited", False)
+                )
+                cat[str(gid)] = {
+                    "id": gid,
+                    "title": title,
+                    "stars": stars,
+                    "upgradeable": upgradeable,
+                    "tl_b64": b64,
+                }
+                added += 1
+            if added:
+                self._save_vault_locked()
+        return added
+
+    def _ingest_upgrade_attributes(self, gift_id: int, response: Any) -> int:
+        attrs = getattr(response, "sample_attributes", None)
+        if attrs is None:
+            attrs = getattr(response, "attributes", None)
+        if not attrs:
+            return 0
+        added = 0
+        with self._lock:
+            bucket = self._vault.setdefault("attributes_by_gift_id", {}).setdefault(
+                str(int(gift_id)),
+                {"models": [], "crafted_models": [], "patterns": [], "backdrops": []},
+            )
+            seen = {
+                k: set(bucket.get(k, []))
+                for k in ("models", "crafted_models", "patterns", "backdrops")
+            }
+            for a in attrs:
+                tname = type(a).__name__
+                b64 = _encode_tl(a)
+                if not b64:
+                    continue
+                if tname == "TL_starGiftAttributeModel":
+                    key = "crafted_models" if getattr(a, "crafted", False) else "models"
+                    if b64 not in seen[key]:
+                        bucket.setdefault(key, []).append(b64)
+                        seen[key].add(b64)
+                        added += 1
+                elif tname == "TL_starGiftAttributePattern":
+                    if b64 not in seen["patterns"]:
+                        bucket.setdefault("patterns", []).append(b64)
+                        seen["patterns"].add(b64)
+                        added += 1
+                elif tname == "TL_starGiftAttributeBackdrop":
+                    if b64 not in seen["backdrops"]:
+                        bucket.setdefault("backdrops", []).append(b64)
+                        seen["backdrops"].add(b64)
+                        added += 1
+            if added:
+                self._save_vault_locked()
+        return added
+
+    # ------------------------------------------------------------------
+    # Vault Gift Granting, Upgrading, and Crafting Core Logic
+    # ------------------------------------------------------------------
+    def _pick_catalog_entry_locked(self, query: str = "") -> tuple[int, str, Optional[str]]:
+        cat = self._vault.get("catalog", {})
+        q = (query or "").strip().lower()
+        if cat:
+            entries = list(cat.values())
+            if q:
+                for e in entries:
+                    if q in str(e.get("title", "")).lower():
+                        return int(e["id"]), str(e["title"]), e.get("tl_b64")
+            # Prefer upgradeable gifts that already have cached upgrade attributes
+            attr_map = self._vault.get("attributes_by_gift_id", {})
+            with_attrs = [e for e in entries if str(e["id"]) in attr_map and attr_map[str(e["id"])].get("models")]
+            if with_attrs:
+                chosen = random.choice(with_attrs)
+                return int(chosen["id"]), str(chosen["title"]), chosen.get("tl_b64")
+            upgradeable = [e for e in entries if e.get("upgradeable")]
+            chosen = random.choice(upgradeable or entries)
+            return int(chosen["id"]), str(chosen["title"]), chosen.get("tl_b64")
+
+        # Fallback if user hasn't synced Telegram catalog yet
+        name = query.strip() or random.choice(_FALLBACK_MODELS)
+        gid = _SYNTH_GIFT_ID_BASE + (abs(hash(name.lower())) % 50_000)
+        return gid, name, None
+
+    def _any_cached_document_locked(self, gift_id: int) -> Any:
+        TL = schema().by_name
+        cat = self._vault.get("catalog", {})
+        entry = cat.get(str(gift_id))
+        if entry and entry.get("tl_b64"):
+            g = _decode_tl(entry["tl_b64"])
+            if g is not None and getattr(g, "sticker", None) is not None:
+                return g.sticker
+        for item in cat.values():
+            g = _decode_tl(item.get("tl_b64", ""))
+            if g is not None and getattr(g, "sticker", None) is not None:
+                return g.sticker
+        return TL["TL_documentEmpty"](id=0)
+
+    def _build_regular_star_gift_locked(self, rec: dict) -> Any:
+        TL = schema().by_name
+        if rec.get("regular_tl_b64"):
+            decoded = _decode_tl(rec["regular_tl_b64"])
+            if decoded is not None:
+                decoded.limited = True
+                decoded.upgrade_stars = 0
+                return decoded
+        doc = self._any_cached_document_locked(int(rec["gift_id"]))
+        bg = TL["TL_starGiftBackground"](
+            center_color=0x2B2D42,
+            edge_color=0x141520,
+            text_color=0xEDF2F4,
+        )
+        return TL["TL_starGift"](
+            limited=True,
+            sold_out=False,
+            id=int(rec["gift_id"]),
+            sticker=doc,
+            stars=int(rec.get("stars", 50) or 50),
+            availability_remains=7,
+            availability_total=1000,
+            convert_stars=25,
+            upgrade_stars=0,
+            title=str(rec.get("title") or "xogram Gift"),
+            upgrade_variants=24,
+            background=bg,
+        )
+
+    def _roll_rarity_spec(self, for_craft: bool = False) -> tuple[str, int]:
+        if for_craft:
+            return random.choice([("legendary", 1), ("legendary", 2), ("epic", 5)])
+        idx = int(self.get_setting("rarity_idx", 0) or 0)
+        if idx == 4 or idx < 0 or idx >= len(_RARITY_PRESETS):
+            return random.choice([("legendary", 2), ("epic", 8), ("rare", 20), ("uncommon", 50)])
+        _, _, _, _, permille, tier = _RARITY_PRESETS[idx]
+        return tier, permille
+
+    def _roll_unique_attributes_locked(self, gift_id: int, crafted: bool = False) -> dict:
+        all_buckets = self._vault.get("attributes_by_gift_id", {})
+        attr_bucket = all_buckets.get(str(gift_id), {})
+        if not attr_bucket.get("models") and not attr_bucket.get("crafted_models"):
+            for cand_key in ("0", *all_buckets.keys()):
+                cand = all_buckets.get(cand_key, {})
+                if cand.get("models") or cand.get("crafted_models"):
+                    attr_bucket = cand
+                    break
+        tier, permille = self._roll_rarity_spec(for_craft=crafted)
+        TL = schema().by_name
+
+        # 1. Model
+        model_pool = (attr_bucket.get("crafted_models") or []) if crafted else []
+        if not model_pool:
+            model_pool = attr_bucket.get("models") or []
+        if model_pool:
+            model_obj = _decode_tl(random.choice(model_pool))
+            if model_obj is not None:
+                if crafted:
+                    model_obj.crafted = True
+                model_b64 = _encode_tl(model_obj)
+                model_name = str(getattr(model_obj, "name", "Model"))
+            else:
+                model_b64, model_name = "", random.choice(_FALLBACK_MODELS)
+        else:
+            doc = self._any_cached_document_locked(gift_id)
+            model_name = random.choice(_FALLBACK_MODELS)
+            model_obj = TL["TL_starGiftAttributeModel"](
+                crafted=crafted,
+                name=model_name,
+                document=doc,
+                rarity=_make_rarity(tier, permille),
+            )
+            model_b64 = _encode_tl(model_obj)
+
+        # 2. Pattern
+        pat_pool = attr_bucket.get("patterns") or []
+        if pat_pool:
+            pat_obj = _decode_tl(random.choice(pat_pool))
+            pat_b64 = _encode_tl(pat_obj)
+            pat_name = str(getattr(pat_obj, "name", "Pattern"))
+        else:
+            doc = self._any_cached_document_locked(gift_id)
+            pat_name = random.choice(_FALLBACK_SYMBOLS)
+            pat_obj = TL["TL_starGiftAttributePattern"](
+                name=pat_name,
+                document=doc,
+                rarity=_make_rarity("rare" if crafted else "uncommon", 15),
+            )
+            pat_b64 = _encode_tl(pat_obj)
+
+        # 3. Backdrop
+        bg_pool = attr_bucket.get("backdrops") or []
+        if bg_pool:
+            bg_obj = _decode_tl(random.choice(bg_pool))
+            bg_b64 = _encode_tl(bg_obj)
+            bg_name = str(getattr(bg_obj, "name", "Backdrop"))
+        else:
+            bg_name, bid, c_col, e_col, p_col, t_col, b_perm = random.choice(_FALLBACK_BACKDROPS)
+            bg_obj = TL["TL_starGiftAttributeBackdrop"](
+                name=bg_name,
+                backdrop_id=bid,
+                center_color=c_col,
+                edge_color=e_col,
+                pattern_color=p_col,
+                text_color=t_col,
+                rarity=_make_rarity(tier if crafted else "rare", b_perm),
+            )
+            bg_b64 = _encode_tl(bg_obj)
+
+        return {
+            "model_b64": model_b64,
+            "model_name": model_name,
+            "pattern_b64": pat_b64,
+            "pattern_name": pat_name,
+            "backdrop_b64": bg_b64,
+            "backdrop_name": bg_name,
+            "rarity_tier": tier,
+            "rarity_permille": permille,
+        }
+
+    def _build_unique_star_gift_locked(self, rec: dict, account: int) -> Any:
+        TL = schema().by_name
+        uid = self._self_id(account)
+        uinfo = self._self_user_info(account)
+        owner_name = (
+            f"{uinfo.get('first_name', '')} {uinfo.get('last_name', '')}".strip()
+            or str(uinfo.get("username") or "xogram")
+        )
+        attrs = tl.ArrayList()
+        for key in ("model_b64", "pattern_b64", "backdrop_b64"):
+            obj = _decode_tl(rec.get(key, ""))
+            if obj is not None:
+                attrs.append(obj)
+        if not attrs:
+            # Regenerate if missing
+            rolled = self._roll_unique_attributes_locked(int(rec["gift_id"]), crafted=bool(rec.get("crafted")))
+            rec.update(rolled)
+            for key in ("model_b64", "pattern_b64", "backdrop_b64"):
+                obj = _decode_tl(rec.get(key, ""))
+                if obj is not None:
+                    attrs.append(obj)
+
+        attrs.append(TL["TL_starGiftAttributeOriginalDetails"](
+            sender_id=TL["TL_peerUser"](user_id=uid),
+            recipient_id=TL["TL_peerUser"](user_id=uid),
+            date=int(rec.get("date") or time.time()),
+            message=TL["TL_textWithEntities"](
+                text=str(rec.get("note") or "xogram Fake NFT Studio (локально)"),
+                entities=tl.ArrayList(),
+            ),
+        ))
+
+        return TL["TL_starGiftUnique"](
+            require_premium=False,
+            resale_ton_only=False,
+            theme_available=True,
+            burned=bool(rec.get("burned", False)),
+            crafted=bool(rec.get("crafted", False)),
+            id=int(rec["unique_id"]),
+            gift_id=int(rec["gift_id"]),
+            title=str(rec.get("title") or "xogram NFT"),
+            slug=str(rec["slug"]),
+            num=int(rec.get("num") or 1),
+            owner_id=TL["TL_peerUser"](user_id=uid),
+            owner_name=owner_name,
+            attributes=attrs,
+            availability_issued=max(int(rec.get("num") or 1), 77),
+            availability_total=777,
+            value_amount=int(rec.get("value_usd_cents", 18500)),
+            value_currency="USD",
+            value_usd_amount=int(rec.get("value_usd_cents", 18500)),
+            craft_chance_permille=int(rec.get("craft_chance_permille", 250)),
+        )
+
+    def _build_saved_star_gift_locked(self, rec: dict, account: int) -> Any:
+        TL = schema().by_name
+        uid = self._self_id(account)
+        if rec.get("upgraded"):
+            gift_obj = self._build_unique_star_gift_locked(rec, account)
+            return TL["TL_savedStarGift"](
+                name_hidden=False,
+                unsaved=bool(rec.get("unsaved", False)),
+                refunded=False,
+                can_upgrade=False,
+                pinned_to_top=bool(rec.get("pinned", False)),
+                from_id=TL["TL_peerUser"](user_id=uid),
+                date=int(rec.get("date") or time.time()),
+                gift=gift_obj,
+                msg_id=int(rec["msg_id"]),
+                gift_num=int(rec.get("num") or 1),
+            )
+        gift_obj = self._build_regular_star_gift_locked(rec)
+        return TL["TL_savedStarGift"](
+            name_hidden=False,
+            unsaved=bool(rec.get("unsaved", False)),
+            refunded=False,
+            can_upgrade=True,
+            pinned_to_top=bool(rec.get("pinned", False)),
+            from_id=TL["TL_peerUser"](user_id=uid),
+            date=int(rec.get("date") or time.time()),
+            gift=gift_obj,
+            message=TL["TL_textWithEntities"](
+                text=str(rec.get("note") or "Нажми «Улучшить» для бесплатного локального апгрейда в NFT ✨"),
+                entities=tl.ArrayList(),
+            ),
+            msg_id=int(rec["msg_id"]),
+            convert_stars=25,
+            upgrade_stars=0,  # 0 Stars -> native Upgrade calls TL_payments_upgradeStarGift directly!
+            gift_num=int(rec.get("num") or 1),
+        )
+
+    def grant_regular_gift(self, account: int = 0, query: str = "") -> dict:
+        with self._lock:
+            gid, title, tl_b64 = self._pick_catalog_entry_locked(query)
+            msg_id = int(self._vault.get("next_msg_id", _SYNTH_MSG_ID_BASE + 1))
+            self._vault["next_msg_id"] = msg_id + 1
+            serial = int(self._vault.get("next_serial", 1))
+            self._vault["next_serial"] = serial + 1
+            rec = {
+                "msg_id": msg_id,
+                "gift_id": gid,
+                "unique_id": 0,
+                "title": title,
+                "slug": "",
+                "num": serial,
+                "date": int(time.time()),
+                "upgraded": False,
+                "crafted": False,
+                "burned": False,
+                "pinned": True,
+                "unsaved": False,
+                "stars": 50,
+                "regular_tl_b64": tl_b64 or "",
+                "note": "Локальный подарок xogram — жми «Улучшить» (0 Stars)",
+            }
+            self._vault["gifts"].insert(0, rec)
+            self._save_vault_locked()
+            return dict(rec)
+
+    def grant_unique_nft(
+        self,
+        account: int = 0,
+        query: str = "",
+        gift_id_override: Optional[int] = None,
+        title_override: Optional[str] = None,
+        crafted: bool = False,
+    ) -> dict:
+        with self._lock:
+            if gift_id_override is not None:
+                gid = int(gift_id_override)
+                cat_entry = self._vault.get("catalog", {}).get(str(gid))
+                title = title_override or (cat_entry["title"] if cat_entry else "xogram NFT")
+                tl_b64 = cat_entry.get("tl_b64", "") if cat_entry else ""
+            else:
+                gid, title, tl_b64 = self._pick_catalog_entry_locked(query)
+
+            msg_id = int(self._vault.get("next_msg_id", _SYNTH_MSG_ID_BASE + 1))
+            self._vault["next_msg_id"] = msg_id + 1
+            serial = random.randint(1, 77) if crafted else int(self._vault.get("next_serial", 1))
+            self._vault["next_serial"] = max(int(self._vault.get("next_serial", 1)) + 1, serial + 1)
+            slug = f"xogram-{_slugify(title)}-{serial}-{msg_id % 10000}"
+            rolled = self._roll_unique_attributes_locked(gid, crafted=crafted)
+            rec = {
+                "msg_id": msg_id,
+                "gift_id": gid,
+                "unique_id": _SYNTH_GIFT_ID_BASE + msg_id,
+                "title": title,
+                "slug": slug,
+                "num": serial,
+                "date": int(time.time()),
+                "upgraded": True,
+                "crafted": crafted,
+                "burned": False,
+                "pinned": True,
+                "unsaved": False,
+                "craft_chance_permille": 250,
+                "value_usd_cents": random.randint(45000, 195000) if crafted else random.randint(8500, 42000),
+                "regular_tl_b64": tl_b64 or "",
+                "note": "Скрафчено в xogram Craft Studio ⚒️" if crafted else "Коллекционный NFT xogram ✨",
+                **rolled,
+            }
+            self._vault["gifts"].insert(0, rec)
+            self._save_vault_locked()
+            return dict(rec)
+
+    def grant_craft_bundle(self, account: int = 0, query: str = "", count: int = 4) -> list[dict]:
+        with self._lock:
+            gid, title, _ = self._pick_catalog_entry_locked(query)
+        out = []
+        for _ in range(max(1, min(4, int(count)))):
+            out.append(self.grant_unique_nft(
+                account=account,
+                gift_id_override=gid,
+                title_override=title,
+                crafted=False,
+            ))
+        return out
+
+    def _find_vault_gift_locked(self, key_kind: str, key_val: Any) -> Optional[dict]:
+        for rec in self._vault["gifts"]:
+            if key_kind == "msg_id" and int(rec.get("msg_id", 0)) == int(key_val or 0):
+                return rec
+            if key_kind == "slug" and rec.get("slug") and rec.get("slug") == str(key_val or ""):
+                return rec
+            if key_kind == "saved_id" and int(rec.get("msg_id", 0)) == int(key_val or 0):
+                return rec
+        return None
+
+    def _make_unique_gift_updates_locked(
+        self,
+        rec: dict,
+        account: int,
+        is_upgrade: bool = False,
+        is_craft: bool = False,
+    ) -> Any:
+        TL = schema().by_name
+        uid = self._self_id(account)
+        self_peer = TL["TL_peerUser"](user_id=uid)
+        unique_gift = self._build_unique_star_gift_locked(rec, account)
+        now = int(time.time())
+        action = TL["TL_messageActionStarGiftUnique"](
+            upgrade=is_upgrade,
+            transferred=False,
+            saved=True,
+            refunded=False,
+            craft=is_craft,
+            gift=unique_gift,
+            from_id=self_peer,
+            peer=self_peer,
+            saved_id=int(rec["msg_id"]),
+        )
+        svc = TL["TL_messageService"](
+            out=True,
+            id=int(rec["msg_id"]),
+            from_id=self_peer,
+            peer_id=self_peer,
+            date=now,
+            action=action,
+        )
+        upd = TL["TL_updateNewMessage"](message=svc, pts=0, pts_count=0)
+        return TL["TL_updates"](
+            updates=tl.ArrayList([upd]),
+            users=tl.ArrayList(),
+            chats=tl.ArrayList(),
+            date=now,
+            seq=0,
+        )
+
+    # ------------------------------------------------------------------
+    # MTP Pre-Request Hooks (Local Mock Responses via HookStrategy.RESPOND)
+    # ------------------------------------------------------------------
+    def pre_request_hook(self, request_name: str, account: int, request):
+        if not self.get_setting("hook_enabled", True):
+            return HookResult()
+
+        TL = schema().by_name
+
+        # Remember peer & filters for TL_payments_getSavedStarGifts so post_request_hook knows if it's self profile
+        if request_name == "TL_payments_getSavedStarGifts":
+            peer = getattr(request, "peer", None)
+            pname = type(peer).__name__ if peer is not None else ""
+            self_id = self._self_id(account)
+            is_self = (
+                pname == "TL_inputPeerSelf"
+                or (pname == "TL_inputPeerUser" and int(getattr(peer, "user_id", 0) or 0) == self_id)
+            )
+            with self._lock:
+                self._pending_saved_req[int(account)] = {
+                    "is_self": is_self,
+                    "offset": str(getattr(request, "offset", "") or ""),
+                    "exclude_unique": bool(getattr(request, "exclude_unique", False)),
+                    "exclude_upgradable": bool(getattr(request, "exclude_upgradable", False)),
+                    "exclude_unsaved": bool(getattr(request, "exclude_unsaved", False)),
+                    "exclude_saved": bool(getattr(request, "exclude_saved", False)),
+                    "ts": time.monotonic(),
+                }
+            return HookResult()
+
+        # 1. Native Upgrade: TL_payments_upgradeStarGift -> local confetti + in-place NFT upgrade!
+        if request_name == "TL_payments_upgradeStarGift":
+            ktype, kval = _input_gift_key(getattr(request, "stargift", None))
+            with self._lock:
+                rec = self._find_vault_gift_locked(ktype, kval)
+                if rec is None:
+                    # Never interfere with real Telegram upgrades unless it's our local vault gift
+                    return HookResult()
+                if not rec.get("upgraded"):
+                    gid = int(rec["gift_id"])
+                    rolled = self._roll_unique_attributes_locked(gid, crafted=False)
+                    rec.update(rolled)
+                    rec["upgraded"] = True
+                    rec["unique_id"] = _SYNTH_GIFT_ID_BASE + int(rec["msg_id"])
+                    rec["slug"] = f"xogram-{_slugify(rec['title'])}-{rec['num']}-{rec['msg_id'] % 10000}"
+                    rec["craft_chance_permille"] = 250
+                    rec["value_usd_cents"] = random.randint(12000, 48000)
+                    rec["date"] = int(time.time())
+                    self._save_vault_locked()
+                resp = self._make_unique_gift_updates_locked(rec, account, is_upgrade=True, is_craft=False)
+            return HookResult(strategy=HookStrategy.RESPOND, response=resp)
+
+        # 2. Native Craft Picker: TL_payments_getCraftStarGifts -> serve matching local NFTs!
+        if request_name == "TL_payments_getCraftStarGifts":
+            req_gid = int(getattr(request, "gift_id", 0) or 0)
+            offset = str(getattr(request, "offset", "") or "")
+            if offset:
+                return HookResult()
+            with self._lock:
+                matching = [
+                    g for g in self._vault["gifts"]
+                    if g.get("upgraded") and not g.get("burned") and int(g.get("gift_id", 0)) == req_gid
+                ]
+                if not matching:
+                    return HookResult()
+                saved_list = tl.ArrayList([
+                    self._build_saved_star_gift_locked(g, account) for g in matching
+                ])
+                resp = TL["TL_payments_savedStarGifts"](
+                    count=len(saved_list),
+                    gifts=saved_list,
+                    chats=tl.ArrayList(),
+                    users=tl.ArrayList(),
+                )
+            return HookResult(strategy=HookStrategy.RESPOND, response=resp)
+
+        # 3. Native Craft Forge: TL_payments_craftStarGift -> burn inputs, forge Legendary crafted NFT!
+        if request_name == "TL_payments_craftStarGift":
+            inputs = list(getattr(request, "stargift", None) or [])
+            with self._lock:
+                matched_recs: list[dict] = []
+                for inp in inputs:
+                    kt, kv = _input_gift_key(inp)
+                    found = self._find_vault_gift_locked(kt, kv)
+                    if found is not None and not found.get("burned"):
+                        matched_recs.append(found)
+                if not matched_recs:
+                    # Purely real gifts -> do NOT intercept
+                    return HookResult()
+
+                base_gid = int(matched_recs[0]["gift_id"])
+                base_title = str(matched_recs[0]["title"])
+                total_chance = min(
+                    1000,
+                    sum(int(r.get("craft_chance_permille", 250) or 250) for r in matched_recs),
+                )
+                guaranteed = bool(self.get_setting("guaranteed_craft", True))
+                succeeded = True if guaranteed else (random.randint(1, 1000) <= total_chance)
+
+                # Burn input NFTs (same as Telegram's native craft mechanic)
+                burned_slugs = []
+                for r in matched_recs:
+                    r["burned"] = True
+                    burned_slugs.append(r.get("slug", ""))
+
+                now = int(time.time())
+                if succeeded:
+                    msg_id = int(self._vault.get("next_msg_id", _SYNTH_MSG_ID_BASE + 1))
+                    self._vault["next_msg_id"] = msg_id + 1
+                    serial = random.randint(1, 33)
+                    rolled = self._roll_unique_attributes_locked(base_gid, crafted=True)
+                    crafted_rec = {
+                        "msg_id": msg_id,
+                        "gift_id": base_gid,
+                        "unique_id": _SYNTH_GIFT_ID_BASE + msg_id,
+                        "title": base_title,
+                        "slug": f"xogram-crafted-{_slugify(base_title)}-{serial}-{msg_id % 10000}",
+                        "num": serial,
+                        "date": now,
+                        "upgraded": True,
+                        "crafted": True,
+                        "burned": False,
+                        "pinned": True,
+                        "unsaved": False,
+                        "craft_chance_permille": 500,
+                        "value_usd_cents": random.randint(65000, 290000),
+                        "regular_tl_b64": matched_recs[0].get("regular_tl_b64", ""),
+                        "note": f"Скрафчено из {len(matched_recs)} NFT в xogram Craft Studio ⚒️",
+                        **rolled,
+                    }
+                    self._vault["gifts"].insert(0, crafted_rec)
+                    self._vault.setdefault("craft_history", []).append({
+                        "ts": now,
+                        "inputs": burned_slugs,
+                        "success": True,
+                        "output_slug": crafted_rec["slug"],
+                    })
+                    self._save_vault_locked()
+                    resp = self._make_unique_gift_updates_locked(
+                        crafted_rec, account, is_upgrade=False, is_craft=True
+                    )
+                else:
+                    self._vault.setdefault("craft_history", []).append({
+                        "ts": now,
+                        "inputs": burned_slugs,
+                        "success": False,
+                        "output_slug": "",
+                    })
+                    self._save_vault_locked()
+                    # Empty TL_updates triggers Telegram's native craft-fail shatter animation!
+                    resp = TL["TL_updates"](
+                        updates=tl.ArrayList(),
+                        users=tl.ArrayList(),
+                        chats=tl.ArrayList(),
+                        date=now,
+                        seq=0,
+                    )
+            return HookResult(strategy=HookStrategy.RESPOND, response=resp)
+
+        # 4. Opening any local fake NFT by slug -> full native Telegram Collectible sheet!
+        if request_name == "TL_payments_getUniqueStarGift":
+            slug = str(getattr(request, "slug", "") or "")
+            if not slug.startswith("xogram-"):
+                return HookResult()
+            with self._lock:
+                rec = self._find_vault_gift_locked("slug", slug)
+                if rec is None or not rec.get("upgraded"):
+                    return HookResult()
+                unique_gift = self._build_unique_star_gift_locked(rec, account)
+                resp = TL["TL_payments_uniqueStarGift"](
+                    gift=unique_gift,
+                    chats=tl.ArrayList(),
+                    users=tl.ArrayList(),
+                )
+            return HookResult(strategy=HookStrategy.RESPOND, response=resp)
+
+        # 5. Pin / unpin or hide / show local vault gifts without hitting server
+        if request_name == "TL_payments_saveStarGift":
+            ktype, kval = _input_gift_key(getattr(request, "stargift", None))
+            with self._lock:
+                rec = self._find_vault_gift_locked(ktype, kval)
+                if rec is None:
+                    return HookResult()
+                rec["unsaved"] = bool(getattr(request, "unsave", False))
+                self._save_vault_locked()
+            return HookResult(strategy=HookStrategy.RESPOND, response=True)
+
+        if request_name == "TL_payments_toggleStarGiftsPinnedToTop":
+            inputs = list(getattr(request, "stargift", None) or [])
+            with self._lock:
+                vault_hit = False
+                pinned_keys = set()
+                for inp in inputs:
+                    kt, kv = _input_gift_key(inp)
+                    rec = self._find_vault_gift_locked(kt, kv)
+                    if rec is not None:
+                        vault_hit = True
+                        pinned_keys.add(int(rec["msg_id"]))
+                if not vault_hit:
+                    return HookResult()
+                for g in self._vault["gifts"]:
+                    g["pinned"] = int(g["msg_id"]) in pinned_keys
+                self._save_vault_locked()
+            return HookResult(strategy=HookStrategy.RESPOND, response=True)
+
+        # 6. Track gift_id for real preview requests & serve fallback for synthetic gift IDs
+        if request_name in ("TL_payments_getStarGiftUpgradePreview", "TL_payments_getStarGiftUpgradeAttributes"):
+            req_gid = int(getattr(request, "gift_id", 0) or 0)
+            with self._lock:
+                self._pending_preview_gid[int(account)] = req_gid
+            if request_name == "TL_payments_getStarGiftUpgradePreview" and req_gid >= _SYNTH_GIFT_ID_BASE:
+                with self._lock:
+                    sample = tl.ArrayList()
+                    for _ in range(3):
+                        rolled = self._roll_unique_attributes_locked(req_gid, crafted=False)
+                        for k in ("model_b64", "pattern_b64", "backdrop_b64"):
+                            obj = _decode_tl(rolled[k])
+                            if obj is not None:
+                                sample.append(obj)
+                    resp = TL["TL_payments_starGiftUpgradePreview"](
+                        sample_attributes=sample,
+                        prices=tl.ArrayList(),
+                        next_prices=tl.ArrayList(),
+                    )
+                return HookResult(strategy=HookStrategy.RESPOND, response=resp)
+
+        return HookResult()
+
+    # ------------------------------------------------------------------
+    # MTP Post-Request Hooks (Catalog capture + Saved gifts injection)
+    # ------------------------------------------------------------------
+    def post_request_hook(self, request_name: str, account: int, response, error):
+        if error is not None or response is None:
+            return HookResult()
+
+        if request_name == "TL_payments_getStarGifts":
+            self._ingest_catalog(response)
+            return HookResult()
+
+        if request_name in ("TL_payments_getStarGiftUpgradePreview", "TL_payments_getStarGiftUpgradeAttributes"):
+            with self._lock:
+                gid = int(self._pending_preview_gid.pop(int(account), 0) or 0)
+            self._ingest_upgrade_attributes(gid, response)
+            return HookResult()
+
+        if request_name == "TL_payments_getSavedStarGifts":
+            if not self.get_setting("hook_enabled", True):
+                return HookResult()
+            try:
+                with self._lock:
+                    req_ctx = self._pending_saved_req.pop(int(account), None) or {"is_self": True, "offset": ""}
+                    if not req_ctx.get("is_self", True):
+                        return HookResult()
+
+                    modified = False
+                    if req_ctx.get("offset", "") == "":
+                        existing = list(getattr(response, "gifts", None) or [])
+                        injected = tl.ArrayList()
+                        for rec in self._vault["gifts"]:
+                            if rec.get("burned"):
+                                continue
+                            if req_ctx.get("exclude_unique") and rec.get("upgraded"):
+                                continue
+                            if req_ctx.get("exclude_upgradable") and not rec.get("upgraded"):
+                                continue
+                            if req_ctx.get("exclude_unsaved") and rec.get("unsaved"):
+                                continue
+                            if req_ctx.get("exclude_saved") and not rec.get("unsaved"):
+                                continue
+                            injected.append(self._build_saved_star_gift_locked(rec, account))
+                        if injected:
+                            for item in existing:
+                                injected.append(item)
+                            response.gifts = injected
+                            cur_count = int(getattr(response, "count", 0) or 0)
+                            response.count = max(len(injected), cur_count + len(injected) - len(existing))
+                            modified = True
+
+                    if self.get_setting("pin_all", False):
+                        gifts = getattr(response, "gifts", None) or []
+                        for item in gifts:
+                            if hasattr(item, "can_upgrade") and not getattr(item, "can_upgrade", False):
+                                item.can_upgrade = True
+                                if hasattr(item, "upgrade_stars"):
+                                    item.upgrade_stars = 0
+                                modified = True
+                    if modified:
+                        return HookResult(strategy=HookStrategy.MODIFY, response=response)
+            except Exception as exc:
+                self.log.warning("getSavedStarGifts hook error: %s", exc)
+            return HookResult()
+
+        if request_name == "TL_users_getFullUser":
+            if not self.get_setting("hook_enabled", True):
+                return HookResult()
+            try:
+                full = getattr(response, "full_user", None)
+                if full is None:
+                    return HookResult()
+                self_id = self._self_id(account)
+                if int(getattr(full, "id", 0) or 0) != self_id:
+                    return HookResult()
+                modified = False
+                with self._lock:
+                    active_cnt = sum(1 for g in self._vault["gifts"] if not g.get("burned") and not g.get("unsaved"))
+                if active_cnt > 0 and hasattr(full, "stargifts_count"):
+                    cur = int(getattr(full, "stargifts_count", 0) or 0)
+                    full.stargifts_count = cur + active_cnt
+                    modified = True
+                if self.get_setting("xogram_badge_enabled", False) and hasattr(full, "about"):
+                    tag = str(self.get_setting("xogram_badge_label", "✦ xogram") or "").strip()
+                    if tag:
+                        about = str(getattr(full, "about", "") or "")
+                        if tag not in about:
+                            full.about = f"{tag} · {about}" if about else tag
+                            modified = True
+                if modified:
+                    return HookResult(strategy=HookStrategy.MODIFY, response=response)
+            except Exception:
+                pass
+            return HookResult()
+
+        if request_name == "TL_payments_getStarsStatus":
+            if not self.get_setting("fake_stars_enabled", False):
+                return HookResult()
+            try:
+                raw = str(self.get_setting("fake_stars_amount", "25000") or "25000")
+                digits = "".join(ch for ch in raw if ch.isdigit())
+                target = max(0, min(99_999_999, int(digits or "25000")))
+                bal = getattr(response, "balance", None)
+                if bal is not None and hasattr(bal, "amount"):
+                    bal.amount = max(int(getattr(bal, "amount", 0) or 0), target)
+                    return HookResult(strategy=HookStrategy.MODIFY, response=response)
+            except Exception:
+                pass
+            return HookResult()
+
+        if request_name == "TL_messages_sendMessage":
+            try:
+                job = None
+                now = time.monotonic()
+                with self._lock:
+                    self._pending_mint = [p for p in self._pending_mint if now - p["ts"] < 15.0]
+                    for idx, item in enumerate(self._pending_mint):
+                        if item["account"] == int(account):
+                            job = self._pending_mint.pop(idx)
+                            break
+                if job is None:
+                    return HookResult()
+                msg_id = _extract_sent_msg_id(response, job["first"])
+                if msg_id and job["peer"] and job["frames"]:
+                    self._start_mint_worker(job["account"], job["peer"], msg_id, job["frames"], job["delay_ms"])
+            except Exception:
+                pass
+        return HookResult()
+
+    # ------------------------------------------------------------------
+    # Chat Commands (.gift, .nft, .craftpack -> local silent; .mint -> card)
+    # ------------------------------------------------------------------
     def _build_mint_frames(self, gift_name: str) -> list[str]:
         rng = random.Random()
         rarity_idx = int(self.get_setting("rarity_idx", 0) or 0)
-        if rarity_idx == 3:
+        if rarity_idx == 4 or rarity_idx < 0 or rarity_idx >= len(_RARITY_PRESETS):
             rarity_pct = rng.choice(["0.1%", "0.3%", "0.8%", "1.5%"])
             tier = rng.choice(["Mythic", "Legendary", "Ultra Rare"])
             val = f"{rng.randint(55, 950)} TON"
         else:
-            _, rarity_pct, tier, val = _RARITY_PRESETS[rarity_idx % len(_RARITY_PRESETS)]
+            _, rarity_pct, tier, val, _, _ = _RARITY_PRESETS[rarity_idx]
 
         serial = rng.randint(1, 77)
-        backdrop = rng.choice(_BACKDROPS)
-        symbol = rng.choice(_SYMBOLS)
+        backdrop = rng.choice(_FALLBACK_BACKDROPS)[0]
+        symbol = rng.choice(_FALLBACK_SYMBOLS)
 
         final_card = "\n".join([
-            f"✨ COLLECTIBLE NFT GIFT MINTED ✨",
+            "✨ COLLECTIBLE NFT GIFT MINTED ✨",
             "━━━━━━━━━━━━━━━━━━━━",
             f"🎁 Gift: {gift_name} #{serial:04d}",
             f"🏆 Tier: {tier} ({rarity_pct})",
@@ -160,16 +1315,16 @@ class FakeNftGiftsPrankPlugin(BasePlugin):
             f"🔮 Symbol: {symbol}",
             f"💎 Est. Floor: {val}",
             "━━━━━━━━━━━━━━━━━━━━",
-            "⛓️ Verified On-Chain (TON Collectible)",
+            "⛓️ Local xogram Studio Showcase",
         ])
         if not self.get_setting("animate_mint", True):
             return [final_card]
 
         return [
-            f"⛓️ Connecting to TON Fragment...\n🎁 Preparing: {gift_name}",
-            f"✨ Upgrading Gift to Collectible NFT...\n[███░░░░░] Rolling Model...",
-            f"🎨 Generating Holo Backdrop...\n[█████░░░] {backdrop}",
-            f"🔮 Engraving Rare Symbol...\n[███████░] {symbol} ({rarity_pct})",
+            f"⛓️ Connecting to xogram NFT Studio…\n🎁 Preparing: {gift_name}",
+            "✨ Upgrading Gift to Collectible NFT…\n[███░░░░░] Rolling Model…",
+            f"🎨 Generating Holo Backdrop…\n[█████░░░] {backdrop}",
+            f"🔮 Engraving Rare Symbol…\n[███████░] {symbol} ({rarity_pct})",
             final_card,
         ]
 
@@ -177,18 +1332,41 @@ class FakeNftGiftsPrankPlugin(BasePlugin):
         raw = getattr(params, "message", None)
         if not isinstance(raw, str):
             return HookResult()
-        cmd = str(self.get_setting("cmd", ".mint") or ".mint").strip() or ".mint"
         stripped = raw.strip()
+        if not stripped:
+            return HookResult()
+
+        # Silent local vault commands (cancel sending to chat, update local profile vault!)
+        if stripped == ".gift" or stripped.startswith(".gift "):
+            query = stripped[5:].strip()
+            rec = self.grant_regular_gift(account=account, query=query)
+            BulletinHelper.show_success(f"🎁 Добавлен подарок «{rec['title']}» (жми Улучшить в профиле!)")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        if stripped == ".nft" or stripped.startswith(".nft "):
+            query = stripped[4:].strip()
+            rec = self.grant_unique_nft(account=account, query=query)
+            BulletinHelper.show_success(f"✨ Сминчен NFT «{rec['title']} #{rec['num']}» ({rec['model_name']})")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        if stripped == ".craftpack" or stripped.startswith(".craftpack "):
+            query = stripped[10:].strip()
+            recs = self.grant_craft_bundle(account=account, query=query, count=4)
+            BulletinHelper.show_success(f"⚒️ Добавлено 4× NFT «{recs[0]['title']}» для Крафт-Студии!")
+            return HookResult(strategy=HookStrategy.CANCEL)
+
+        cmd = str(self.get_setting("cmd", ".mint") or ".mint").strip() or ".mint"
         if stripped != cmd and not stripped.startswith(cmd + " "):
             return HookResult()
-        name = stripped[len(cmd):].strip() or random.choice(_MODELS)
+
+        name = stripped[len(cmd):].strip() or random.choice(_FALLBACK_MODELS)
         frames = self._build_mint_frames(name)
         params.message = frames[0]
         if len(frames) > 1:
             now = time.monotonic()
             with self._lock:
-                self._pending = [p for p in self._pending if now - p["ts"] < 15.0][-8:]
-                self._pending.append({
+                self._pending_mint = [p for p in self._pending_mint if now - p["ts"] < 15.0][-8:]
+                self._pending_mint.append({
                     "account": int(account),
                     "peer": int(getattr(params, "peer", 0) or 0),
                     "first": frames[0],
@@ -198,56 +1376,7 @@ class FakeNftGiftsPrankPlugin(BasePlugin):
                 })
         return HookResult(strategy=HookStrategy.MODIFY, params=params)
 
-    def post_request_hook(self, request_name: str, account: int, response, error):
-        if error is not None or response is None:
-            return HookResult()
-        if request_name == "TL_payments_getSavedStarGifts":
-            if not self.get_setting("hook_enabled", True):
-                return HookResult()
-            try:
-                boost = self._boost_count()
-                if hasattr(response, "count"):
-                    cur = int(getattr(response, "count", 0) or 0)
-                    response.count = max(cur, boost)
-                if self.get_setting("pin_all", True):
-                    gifts = getattr(response, "gifts", None) or []
-                    for idx, item in enumerate(gifts):
-                        if hasattr(item, "can_upgrade"):
-                            item.can_upgrade = True
-                        if hasattr(item, "pinned_to_top") and idx < 6:
-                            item.pinned_to_top = True
-                        if hasattr(item, "gift_num") and not getattr(item, "gift_num", None):
-                            item.gift_num = idx + 1
-                        inner = getattr(item, "gift", None)
-                        if inner is not None:
-                            if hasattr(inner, "limited"):
-                                inner.limited = True
-                            if hasattr(inner, "sold_out"):
-                                inner.sold_out = True
-                return HookResult(strategy=HookStrategy.MODIFY, response=response)
-            except Exception:
-                return HookResult()
-
-        if request_name == "TL_messages_sendMessage":
-            try:
-                job = None
-                now = time.monotonic()
-                with self._lock:
-                    self._pending = [p for p in self._pending if now - p["ts"] < 15.0]
-                    for idx, item in enumerate(self._pending):
-                        if item["account"] == int(account):
-                            job = self._pending.pop(idx)
-                            break
-                if job is None:
-                    return HookResult()
-                msg_id = _extract_sent_msg_id(response, job["first"])
-                if msg_id and job["peer"] and job["frames"]:
-                    self._start_worker(job["account"], job["peer"], msg_id, job["frames"], job["delay_ms"])
-            except Exception:
-                pass
-        return HookResult()
-
-    def _start_worker(self, account: int, peer: int, msg_id: int, frames: list[str], delay_ms: int):
+    def _start_mint_worker(self, account: int, peer: int, msg_id: int, frames: list[str], delay_ms: int):
         stop = self._stop
 
         def _worker():
@@ -265,5 +1394,4 @@ class FakeNftGiftsPrankPlugin(BasePlugin):
             except Exception:
                 pass
 
-        t = threading.Thread(target=_worker, name="xogram-fake-nft-mint", daemon=True)
-        t.start()
+        threading.Thread(target=_worker, name="xogram-fake-nft-mint", daemon=True).start()

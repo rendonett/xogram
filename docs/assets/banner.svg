@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1200" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b0d17"/>
+      <stop offset="55%" stop-color="#0f1221"/>
+      <stop offset="100%" stop-color="#0b0d14"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(260 160) rotate(20) scale(340 200)">
+      <stop offset="0%" stop-color="#5eead4" stop-opacity="0.16"/>
+      <stop offset="55%" stop-color="#6366f1" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0b0d17" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(990 95) rotate(-15) scale(320 180)">
+      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0b0d17" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ring" x1="158" y1="108" x2="246" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5eead4"/>
+      <stop offset="55%" stop-color="#60a5fa"/>
+      <stop offset="100%" stop-color="#7c7cf5"/>
+    </linearGradient>
+    <linearGradient id="pillBorder" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.04"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#ffffff" stroke-opacity="0.025" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Base container -->
+  <rect x="0.5" y="0.5" width="1199" height="319" rx="22" fill="url(#bg)" stroke="#ffffff" stroke-opacity="0.09"/>
+  <rect x="1" y="1" width="1198" height="318" rx="22" fill="url(#grid)"/>
+  <rect x="1" y="1" width="1198" height="318" rx="22" fill="url(#glow1)"/>
+  <rect x="1" y="1" width="1198" height="318" rx="22" fill="url(#glow2)"/>
+
+  <!-- Emblem circle (matching real xo icon) -->
+  <circle cx="176" cy="160" r="82" fill="#131432" stroke="#ffffff" stroke-opacity="0.10" stroke-width="1.5"/>
+  <!-- Stylized X -->
+  <path d="M 129 135 L 166 185 M 166 135 L 129 185" stroke="#f8fafc" stroke-width="15" stroke-linecap="round"/>
+  <!-- Gradient O -->
+  <circle cx="204" cy="160" r="28" stroke="url(#ring)" stroke-width="15" fill="none"/>
+
+  <!-- Wordmark + copy -->
+  <text x="304" y="144" fill="#f8fafc" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="68" font-weight="800" letter-spacing="-2.2">xogram</text>
+  <rect x="540" y="102" width="72" height="28" rx="14" fill="#161b2e" stroke="#5eead4" stroke-opacity="0.45"/>
+  <text x="576" y="121" text-anchor="middle" fill="#5eead4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13.5" font-weight="700">v7.5.3</text>
+
+  <text x="306" y="184" fill="#94a3b8" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="19.5" font-weight="400">Десктопный клиент Telegram на C++/Qt6 — с плагинами exteraGram, музыкой и студией.</text>
+
+  <!-- Minimal capability pills -->
+  <g transform="translate(306, 212)" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="600">
+    <rect x="0" y="0" width="132" height="32" rx="16" fill="#141826" stroke="url(#pillBorder)"/>
+    <text x="66" y="20.5" text-anchor="middle" fill="#e2e8f0">Python-плагины</text>
+
+    <rect x="142" y="0" width="124" height="32" rx="16" fill="#141826" stroke="url(#pillBorder)"/>
+    <text x="204" y="20.5" text-anchor="middle" fill="#e2e8f0">xogram Music</text>
+
+    <rect x="276" y="0" width="142" height="32" rx="16" fill="#141826" stroke="url(#pillBorder)"/>
+    <text x="347" y="20.5" text-anchor="middle" fill="#e2e8f0">Canvas &amp; Motion</text>
+
+    <rect x="428" y="0" width="118" height="32" rx="16" fill="#141826" stroke="url(#pillBorder)"/>
+    <text x="487" y="20.5" text-anchor="middle" fill="#e2e8f0">tg-ws-proxy</text>
+
+    <rect x="556" y="0" width="140" height="32" rx="16" fill="#141826" stroke="url(#pillBorder)"/>
+    <text x="626" y="20.5" text-anchor="middle" fill="#e2e8f0">Offline Whisper</text>
+
+    <rect x="706" y="0" width="120" height="32" rx="16" fill="#141826" stroke="url(#pillBorder)"/>
+    <text x="766" y="20.5" text-anchor="middle" fill="#e2e8f0">Notes &amp; AI</text>
+  </g>
+</svg>

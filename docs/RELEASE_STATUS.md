@@ -1,0 +1,46 @@
+# xogram — Текущее состояние проекта и релизный чеклист (v7.5.3)
+
+Этот файл — краткий инженерный снимок проекта, чтобы в любом новом диалоге мгновенно видеть актуальную базу, готовые сборки, тесты и шаги перед публичным релизом.
+
+## 1. Базовая версия и ветки
+- **Корневой репозиторий** (`/mnt/rendo/codecodecode/xogram`, ветка `main`): документация, скрипты сборки, плагины (`plugins/*.plugin`), упаковка (Arch / AUR / AppImage), GitHub Actions CI, тесты (`tests/test_runtime.py`).
+- **Клиент** (`client/`, отдельный git-репозиторий, ветка `xogram`): портирован на **Telegram Desktop v7.5.3** (`7005003`), включает наследие AyuGram и изолированные модули `Telegram/SourceFiles/xogram/`.
+- **Сабмодуль `client/Telegram/lib_ui`** (ветка `xogram-v7.5.3`): ребейзнут на `v7.5.3` с патчами AyuGram и Vulkan RHI.
+
+## 2. Ключевые подсистемы (состояние на 2026-12-14)
+1. **Ядро Telegram Desktop v7.5.3**:
+   - Вкладка **News**, редактор **Story Music**, WebRTC M159 (`deps/tg_owt-install/`), унифицированный `libtdesktop_rust.a` (`deps/tdesktop-rust/`).
+   - Сборка одной командой `./scripts/build.sh` (авто-кэш `tde2e`, `whisper.cpp` с Vulkan, `tdesktop-rust`, `tg_owt`).
+2. **xogram Music**:
+   - Мульти-поиск с фильтром по площадкам, лайки + опциональный офлайн-кэш, 10 тем, полная кастомизация UI.
+   - Перенос аккаунтов и плейлистов: прямой WAL-safe синк из Zen/Firefox/Gecko, Netscape `cookies.txt`, встроенный WebView с перехватчиком `fetch`/`XHR` + React Fiber (`music_account_sync.{h,cpp}`). Проверено на живом Zen + VK.
+   - **Обновлённый `yt-dlp` резолвер**: чистка VK-мусора (`CleanTrackSearchQuery`), прямой URL fast-path (`DirectYtDlpUrlForTrack`), 2-фазный `--flat-playlist --dump-single-json` скоринг 5 кандидатов через `PickBestYtDlpCandidate` + `SelectBestFullCandidate` (отбрасывает 30-секундные Go+ превью, стримы, slowed/remix и длинные миксы).
+   - **Интеграция в Сторисы v7.5.3**: `Editor::Paint::chooseAudioFile()` показывает меню «Выбрать из xogram Music…» / «Выбрать аудиофайл с диска…» → модальный пикер `OpenStoryTrackPicker` (Любимые, Офлайн-кэш, VK/плейлисты, онлайн-поиск) подставляет трек с обложкой, названием и исполнителем на нативный аудио-таймлайн сторис.
+3. **Плагины и Fake NFT Gifts & Craft Studio v2.0**:
+   - Встроенный CPython (`pybind11`), расширение **`HookStrategy.RESPOND` / `Filter::Respond`** для короткого замыкания MTP-запросов локальным ответом (0 сетевых запросов, 0 реальных Stars).
+   - `plugins/fake_nft_gifts_prank.plugin` v2.0: локальный vault (`xogram_fake_nft_vault.json`, `schema_version=2` с полем `xogram_badge` под будущий peer-to-peer обмен между клиентами xogram), кэш реального каталога `TL_starGift` и TGS-атрибутов, нативный апгрейд (`TL_payments_upgradeStarGift` → конфетти), нативный крафт (`TL_payments_getCraftStarGifts` + `TL_payments_craftStarGift` → 3D-анимация ковки `star_gift_craft_animation`), команды `.gift`, `.nft`, `.craftpack`, `.mint`.
+4. **Кроссплатформенность (Windows Portable + Linux AppImage + Arch/AUR)**:
+   - `Telegram/CMakeLists.txt`: `XOGRAM_WHISPER_INSTALL` поддерживает Windows MSVC `.lib` + Linux `.a`.
+   - `xogram_plugins.cpp`: авто-настройка `PYTHONHOME` для Windows Portable (`python_home/`) и AppImage (`../lib/python3.*`), поэтому плагины и встроенный **`tg-ws-proxy`** (`xogram_ws_proxy`) работают на чистой Windows без установленного Python.
+   - `music_account_sync.cpp`: авто-детект браузеров на Linux, Windows (`%APPDATA%`/`%LOCALAPPDATA%`, включая `Network/Cookies`) и macOS.
+   - Приоритетный поиск портативных `tools/yt-dlp(.exe)`, `tools/ffmpeg(.exe)` и встроенного Python во всех модулях (`music_window.cpp`, `converter.cpp`, `link_download.cpp`, `appearance_settings.cpp`).
+5. **Упаковка и CI**:
+   - `.github/workflows/release.yml` — Windows x64 Portable `.zip` + Linux Universal AppImage (Rocky Linux 8) + GitHub Release + `SHA256SUMS.txt`.
+   - `packaging/appimage/build-appimage.sh` — сборщик AppImage.
+   - `packaging/arch/PKGBUILD` + `bundle-libs.py` — самодостаточный Arch `.pkg.tar.zst` (78 приватных `.so` в `/usr/lib/xogram/`).
+   - `packaging/arch/aur/xogram/PKGBUILD` (`yay -S xogram`, из исходников) и `packaging/arch/aur/xogram-bin/PKGBUILD` (`yay -S xogram-bin`, из готового AppImage).
+
+## 3. Чеклист перед публикацией на GitHub и в AUR
+1. **Связать `client/` как git submodule** (сейчас `/client/` указан в `.gitignore`, так как это отдельный локальный репозиторий):
+   - Запушить `client/` (ветку `xogram`) в отдельный публичный репозиторий, например `https://github.com/<USER>/xogram-client`, и `Telegram/lib_ui` (ветку `xogram-v7.5.3`) в форк `lib_ui` (или оставить патч-файл), затем подключить `client` как submodule в корневом репо — тогда `submodules: recursive` в `.github/workflows/release.yml` отработает автоматически.
+2. **Подставить свой GitHub-логин**:
+   - Заменить `YOUR_GITHUB_USER` в `packaging/arch/aur/xogram/PKGBUILD` и `packaging/arch/aur/xogram-bin/PKGBUILD`.
+3. **Задать GitHub Actions Secrets** (опционально, рекомендуемо для продакшен-сборок):
+   - `XOGRAM_API_ID` и `XOGRAM_API_HASH` (с `my.telegram.org`) в Settings → Secrets and variables → Actions.
+4. **Запустить первый релиз**:
+   - Создать тег `v7.5.3` и запушить → GitHub Actions соберёт Windows Portable `.zip` и Linux AppImage и оформит Release.
+   - После публикации Release обновить `sha256sums` в `packaging/arch/aur/xogram-bin/PKGBUILD` (`updpkgsums`) и выложить оба пакета в AUR.
+
+## 4. Будущие идеи (Post-v7.5.3)
+- **xogram Community Badges & Mutual Fake Gifts**: лёгкий публичный реестр (на своём VPS / подписанные JSON-манифесты по `user_id` с opt-in в настройках) — клиенты xogram видят уникальные бейджи возле имён «своих» и локально скрафченные NFT-подарки друзей в xogram.
+- **Проверка Windows Portable на реальной Windows 11 VM** после первого прогона `release.yml`.

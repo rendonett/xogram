@@ -60,6 +60,7 @@ xogram запускает плагины exteraGram (`.plugin`, Python) чере
 |---|---|
 | `self.add_incoming_message_hook(priority=0)` + `on_incoming_message_hook(account, message)` | Каждое входящее сообщение (`TLRPC.Message`) из любого источника: новые и отредактированные, история чата, поиск, `getDifference`. `HookResult(strategy=MODIFY, message=...)` — изменить, `CANCEL` — скрыть. |
 | `self.remove_incoming_message_hook()` | Отписаться |
+| `HookStrategy.RESPOND` (`HookResult(strategy=HookStrategy.RESPOND, response=tl_obj)`) | В `pre_request_hook`: короткозамыкает MTP-запрос на клиенте без отправки на сервер Telegram и сразу отдаёт клиенту сериализованный TL-ответ (используется, например, в `fake_nft_gifts_prank.plugin` для нативных анимаций апгрейда и крафта подарков с 0 Stars). |
 | `MenuItemType.NOTES_MENU` | Пункт в меню «⋯» заметок; `on_click(ctx)` получает `path`, `title`, `text`, `selection`, `folder` открытой заметки |
 | `import xogram_notes` | `current()`, `insert(text)`, `replace_selection(text)`, `set_text(text)` (правки отменяются Ctrl+Z), `open_note(path)`, `list_notes()`, `read_note(path)`, `write_note(path, text)` |
 

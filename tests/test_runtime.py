@@ -693,6 +693,102 @@ assert _ws_started["cf_domains"] >= 3, _ws_started
 _ws_stopped = _ws_proxy.stop()
 assert not _ws_stopped["running"]
 
+# --- HookStrategy.RESPOND + Fake NFT Gifts & Craft Studio v2.0 (v7.5.3 TL round-trip) ---
+_nft_src = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "fake_nft_gifts_prank.plugin")
+assert host.install(_nft_src), "fake_nft_gifts_prank.plugin install failed"
+_nft_plugin = plugin_manager.plugins["xogram_fake_nft_gifts"].instance
+assert _nft_plugin is not None
+_TL = host.schema().by_name
+
+# 1. Passively ingest real Telegram catalog gift + upgrade preview attributes
+_fake_doc = _TL["TL_documentEmpty"](id=0)
+_cat_gift = _TL["TL_starGift"](
+    limited=True, id=555001, sticker=_fake_doc, stars=50,
+    availability_remains=10, availability_total=500, convert_stars=25,
+    upgrade_stars=25, title="Plush Pepe", upgrade_variants=20,
+)
+_cat_resp = _TL["TL_payments_starGifts"](
+    hash=1, gifts=_tl.ArrayList([_cat_gift]),
+    chats=_tl.ArrayList(), users=_tl.ArrayList(),
+)
+_req_cat = _TL["TL_payments_getStarGifts"](hash=0)
+assert host.pre_request(0, 7001, _req_cat.serialize()) is None
+host.post_request(0, 7001, _cat_resp.serialize(), 0, "")
+
+_prev_req = _TL["TL_payments_getStarGiftUpgradePreview"](gift_id=555001)
+assert host.pre_request(0, 7002, _prev_req.serialize()) is None
+_prev_resp = _TL["TL_payments_starGiftUpgradePreview"](
+    sample_attributes=_tl.ArrayList([
+        _TL["TL_starGiftAttributeModel"](crafted=False, name="Cyber Pepe", document=_fake_doc, rarity=_TL["TL_starGiftAttributeRarityEpic"]()),
+        _TL["TL_starGiftAttributeModel"](crafted=True, name="Mythic Forged Pepe", document=_fake_doc, rarity=_TL["TL_starGiftAttributeRarityLegendary"]()),
+        _TL["TL_starGiftAttributePattern"](name="Crown", document=_fake_doc, rarity=_TL["TL_starGiftAttributeRarityRare"]()),
+        _TL["TL_starGiftAttributeBackdrop"](name="Obsidian", backdrop_id=7, center_color=0x222222, edge_color=0x050505, pattern_color=0x888888, text_color=0xFFFFFF, rarity=_TL["TL_starGiftAttributeRarityEpic"]()),
+    ]),
+    prices=_tl.ArrayList(), next_prices=_tl.ArrayList(),
+)
+host.post_request(0, 7002, _prev_resp.serialize(), 0, "")
+
+# 2. Silent .gift command adds upgradeable gift locally & cancels outgoing chat msg
+assert host.send_message(0, {"peer": 5, "message": ".gift Plush Pepe"}) is False
+_saved_req = _TL["TL_payments_getSavedStarGifts"](peer=_TL["TL_inputPeerSelf"](), offset="", limit=50)
+assert host.pre_request(0, 7003, _saved_req.serialize()) is None
+_empty_saved = _TL["TL_payments_savedStarGifts"](
+    count=0, gifts=_tl.ArrayList(), chats=_tl.ArrayList(), users=_tl.ArrayList(),
+)
+_mod_saved_bytes = host.post_request(0, 7003, _empty_saved.serialize(), 0, "")
+assert isinstance(_mod_saved_bytes, bytes)
+_mod_saved = host.schema().parse_result("TL_payments_getSavedStarGifts", _mod_saved_bytes)
+assert _mod_saved.count >= 1 and len(_mod_saved.gifts) == 1
+_granted = _mod_saved.gifts[0]
+assert _granted.can_upgrade is True and _granted.upgrade_stars == 0 and _granted.msg_id > 900_000_000
+
+# 3. Native TL_payments_upgradeStarGift short-circuits via HookStrategy.RESPOND (0 Stars!)
+_upg_req = _TL["TL_payments_upgradeStarGift"](
+    keep_original_details=True,
+    stargift=_TL["TL_inputSavedStarGiftUser"](msg_id=_granted.msg_id),
+)
+_upg_res = host.pre_request(0, 7004, _upg_req.serialize())
+assert isinstance(_upg_res, tuple) and _upg_res[0] == "respond"
+_upg_updates = host.schema().parse_result("TL_payments_upgradeStarGift", _upg_res[1])
+assert len(_upg_updates.updates) == 1
+_upg_action = _upg_updates.updates[0].message.action
+assert type(_upg_action).__name__ == "TL_messageActionStarGiftUnique" and _upg_action.upgrade is True
+assert _upg_action.gift.title == "Plush Pepe" and _upg_action.gift.slug.startswith("xogram-")
+_upg_slug = _upg_action.gift.slug
+
+# 4. Opening local NFT slug via TL_payments_getUniqueStarGift returns valid uniqueStarGift
+_uniq_res = host.pre_request(0, 7005, _TL["TL_payments_getUniqueStarGift"](slug=_upg_slug).serialize())
+assert isinstance(_uniq_res, tuple) and _uniq_res[0] == "respond"
+_uniq_obj = host.schema().parse_result("TL_payments_getUniqueStarGift", _uniq_res[1])
+assert _uniq_obj.gift.slug == _upg_slug
+
+# 5. Grant 4x craft pack -> TL_payments_getCraftStarGifts returns matching NFTs -> TL_payments_craftStarGift forges crafted NFT!
+assert host.send_message(0, {"peer": 5, "message": ".craftpack Plush Pepe"}) is False
+_craft_list_res = host.pre_request(0, 7006, _TL["TL_payments_getCraftStarGifts"](gift_id=555001, offset="", limit=50).serialize())
+assert isinstance(_craft_list_res, tuple) and _craft_list_res[0] == "respond"
+_craft_list = host.schema().parse_result("TL_payments_getCraftStarGifts", _craft_list_res[1])
+assert len(_craft_list.gifts) >= 4
+_craft_inputs = _tl.ArrayList([
+    _TL["TL_inputSavedStarGiftUser"](msg_id=g.msg_id) for g in _craft_list.gifts[:4]
+])
+_craft_res = host.pre_request(0, 7007, _TL["TL_payments_craftStarGift"](stargift=_craft_inputs).serialize())
+assert isinstance(_craft_res, tuple) and _craft_res[0] == "respond"
+_craft_updates = host.schema().parse_result("TL_payments_craftStarGift", _craft_res[1])
+assert len(_craft_updates.updates) == 1
+_craft_action = _craft_updates.updates[0].message.action
+assert _craft_action.craft is True and _craft_action.gift.crafted is True
+assert any(getattr(a, "crafted", False) for a in _craft_action.gift.attributes if type(a).__name__ == "TL_starGiftAttributeModel")
+
+# 6. Pin & save local vault gift short-circuit to TL_boolTrue
+_pin_res = host.pre_request(0, 7008, _TL["TL_payments_toggleStarGiftsPinnedToTop"](
+    peer=_TL["TL_inputPeerSelf"](),
+    stargift=_tl.ArrayList([_TL["TL_inputSavedStarGiftUser"](msg_id=_craft_updates.updates[0].message.id)]),
+).serialize())
+assert isinstance(_pin_res, tuple) and _pin_res[0] == "respond"
+assert host.schema().parse_result("TL_payments_toggleStarGiftsPinnedToTop", _pin_res[1]) is True
+
+host.uninstall("xogram_fake_nft_gifts")
+
 host.shutdown()
 shutil.rmtree(os.environ["XOGRAM_FAKE_DIR"], ignore_errors=True)
 print("all runtime tests passed")

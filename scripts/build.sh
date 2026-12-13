@@ -121,6 +121,113 @@ else
   echo "== whisper.cpp уже собран (Vulkan=$WANT_VULKAN)"
 fi
 
+# --- 1c. tdesktop-rust (tlottie + wallet-engine + tinyasr + tinylid + tmath + tmarkdown) ---
+RUST_INSTALL="$DEPS/tdesktop-rust"
+RUST_STAMP="$RUST_INSTALL/.commit"
+DOCKERFILE="$CLIENT/Telegram/build/docker/centos_env/Dockerfile"
+PATCHES_DIR="$CLIENT/Telegram/ThirdParty/patches"
+
+_df_commit() {
+  awk -v repo="$1" '$0 ~ "^git init " repo "$" {f=1} f && /fetch --depth=1.*origin/ {print $NF; exit}' "$DOCKERFILE"
+}
+TLOTTIE_REV=$(_df_commit tlottie)
+WALLET_REV=$(_df_commit wallet-engine)
+TINYASR_REV=$(_df_commit tinyasr)
+TINYLID_REV=$(_df_commit tinylid)
+TMATH_REV=$(_df_commit tmath)
+TMARKDOWN_REV=$(_df_commit tmarkdown)
+RUST_KEY=$(printf '%s\n' "$TLOTTIE_REV" "$WALLET_REV" "$TINYASR_REV" "$TINYLID_REV" "$TMATH_REV" "$TMARKDOWN_REV" \
+  "$(sha256sum "$PATCHES_DIR/tdesktop_rust/Cargo.lock" "$PATCHES_DIR/wallet-engine.patch" 2>/dev/null | sha256sum | awk '{print $1}')" \
+  | sha256sum | awk '{print $1}')
+
+if [[ "$(cat "$RUST_STAMP" 2>/dev/null)" != "$RUST_KEY" || ! -f "$RUST_INSTALL/include/tinyasr/tinyasr.h" || ! -f "$RUST_INSTALL/include/tmath/tmath.h" ]]; then
+  echo "== tdesktop-rust (tlottie + wallet-engine + tinyasr + tinylid + tmath + tmarkdown)"
+  RUST_WORK="$BUILD/tdesktop-rust-work"
+  rm -rf "$RUST_WORK" "$RUST_INSTALL"
+  mkdir -p "$RUST_WORK" "$DEPS/cargo"
+  export CARGO_HOME="$DEPS/cargo"
+  export CARGO_TARGET_DIR="$RUST_WORK/target"
+  (
+    cd "$RUST_WORK"
+    _fetch_repo() {
+      local dir="$1" url="$2" rev="$3"
+      git init -q "$dir"
+      git -C "$dir" remote add origin "$url"
+      git -C "$dir" fetch --depth=1 origin "$rev"
+      git -C "$dir" reset -q --hard FETCH_HEAD
+    }
+    _fetch_repo tlottie       https://github.com/dkaraush/tlottie.git      "$TLOTTIE_REV"
+    _fetch_repo wallet-engine https://github.com/i582/wallet-engine.git    "$WALLET_REV"
+    git -C wallet-engine apply "$PATCHES_DIR/wallet-engine.patch"
+    git init -q tinyasr
+    git -C tinyasr remote add origin https://github.com/dkaraush/tinyasr.git
+    git -C tinyasr sparse-checkout set --cone include src
+    git -C tinyasr fetch --depth=1 --filter=blob:none origin "$TINYASR_REV"
+    git -C tinyasr checkout -q FETCH_HEAD
+    _fetch_repo tinylid       https://github.com/dkaraush/tinylid.git      "$TINYLID_REV"
+    _fetch_repo tmath         https://github.com/desktop-app/tmath.git     "$TMATH_REV"
+    _fetch_repo tmarkdown     https://github.com/desktop-app/tmarkdown.git "$TMARKDOWN_REV"
+
+    cargo new --lib --vcs none tdesktop_rust
+    cd tdesktop_rust
+    printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\npub use ::tmath_c;\npub use ::tmarkdown_c;\n' > src/lib.rs
+    cp "$PATCHES_DIR/tdesktop_rust/Cargo.toml" "$PATCHES_DIR/tdesktop_rust/Cargo.lock" .
+    cargo rustc --locked --ignore-rust-version --lib --release --crate-type staticlib --crate-type cdylib
+
+    mkdir -p "$RUST_INSTALL/lib" \
+      "$RUST_INSTALL/include/tlottie" \
+      "$RUST_INSTALL/include/wallet_engine" \
+      "$RUST_INSTALL/include/tinyasr" \
+      "$RUST_INSTALL/include/tinylid" \
+      "$RUST_INSTALL/include/tmath" \
+      "$RUST_INSTALL/include/tmarkdown"
+    cp "$CARGO_TARGET_DIR/release/libtdesktop_rust.a" "$RUST_INSTALL/lib/libtdesktop_rust.a"
+    cp ../tlottie/include/tlottie.h "$RUST_INSTALL/include/tlottie/tlottie.h"
+    cp ../tinyasr/include/tinyasr.h "$RUST_INSTALL/include/tinyasr/tinyasr.h"
+    cp ../tinylid/include/tinylid.h "$RUST_INSTALL/include/tinylid/tinylid.h"
+    cp ../tmath/include/tmath.h "$RUST_INSTALL/include/tmath/"
+    cp -R ../tmath/replay/. "$RUST_INSTALL/include/tmath/"
+    cp ../tmarkdown/include/tmarkdown.h "$RUST_INSTALL/include/tmarkdown/"
+    cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked --ignore-rust-version -- \
+      --library --out-dir "$RUST_INSTALL/include/wallet_engine" \
+      "$CARGO_TARGET_DIR/release/libtdesktop_rust.so"
+  )
+  rm -rf "$RUST_WORK"
+  echo "$RUST_KEY" > "$RUST_STAMP"
+else
+  echo "== tdesktop-rust уже собран (${RUST_KEY:0:12})"
+fi
+
+# --- 1d. tg_owt (WebRTC M159, коммит из Dockerfile апстрима) -----------------
+TG_OWT_REV=$(_df_commit tg_owt)
+TG_OWT_INSTALL="$DEPS/tg_owt-install"
+TG_OWT_STAMP="$TG_OWT_INSTALL/.commit"
+if [[ -n "$TG_OWT_REV" && "$(cat "$TG_OWT_STAMP" 2>/dev/null)" != "$TG_OWT_REV" ]]; then
+  echo "== tg_owt @ $TG_OWT_REV"
+  TG_OWT_WORK="$BUILD/tg_owt-work"
+  rm -rf "$TG_OWT_WORK" "$TG_OWT_INSTALL"
+  git init -q "$TG_OWT_WORK"
+  git -C "$TG_OWT_WORK" remote add origin https://github.com/desktop-app/tg_owt.git
+  git -C "$TG_OWT_WORK" fetch --depth=1 origin "$TG_OWT_REV"
+  git -C "$TG_OWT_WORK" reset -q --hard FETCH_HEAD
+  git -C "$TG_OWT_WORK" submodule update --init --recursive --depth=1
+  owt_extra=()
+  if command -v ccache >/dev/null; then
+    owt_extra+=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+  fi
+  cmake -S "$TG_OWT_WORK" -B "$TG_OWT_WORK/build" -G Ninja -Wno-dev \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$TG_OWT_INSTALL" \
+    -DTG_OWT_DLOPEN_PIPEWIRE=ON \
+    "${owt_extra[@]}"
+  cmake --build "$TG_OWT_WORK/build" -j "$JOBS"
+  cmake --install "$TG_OWT_WORK/build"
+  rm -rf "$TG_OWT_WORK"
+  echo "$TG_OWT_REV" > "$TG_OWT_STAMP"
+else
+  echo "== tg_owt уже собран (${TG_OWT_REV:-system})"
+fi
+
 # --- 2. Клиент --------------------------------------------------------------
 extra=()
 # ccache по умолчанию живёт в ~/.cache — держим его рядом с проектом.
@@ -141,8 +248,16 @@ fi
 command -v mold   >/dev/null && extra+=(-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=mold -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=mold)
 
 echo "== configure ($BUILD_TYPE, -j$JOBS)"
-if [[ -d "$DEPS/tdesktop-rust" ]]; then
-  extra+=(-DCMAKE_PREFIX_PATH="$DEPS/tdesktop-rust")
+prefix_paths=()
+[[ -d "$DEPS/tdesktop-rust" ]] && prefix_paths+=("$DEPS/tdesktop-rust")
+[[ -d "$TG_OWT_INSTALL" ]] && prefix_paths+=("$TG_OWT_INSTALL")
+if (( ${#prefix_paths[@]} > 0 )); then
+  extra+=(-DCMAKE_PREFIX_PATH="$(IFS=';'; echo "${prefix_paths[*]}")")
+fi
+if [[ -d "$TG_OWT_INSTALL/lib/cmake/tg_owt" ]]; then
+  extra+=(-Dtg_owt_DIR="$TG_OWT_INSTALL/lib/cmake/tg_owt")
+elif [[ -d "$TG_OWT_INSTALL/lib64/cmake/tg_owt" ]]; then
+  extra+=(-Dtg_owt_DIR="$TG_OWT_INSTALL/lib64/cmake/tg_owt")
 fi
 cmake -S "$CLIENT" -B "$BUILD/client" -G Ninja -Wno-dev \
   -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
