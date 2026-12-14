@@ -31,6 +31,9 @@
    - `packaging/arch/aur/xogram/PKGBUILD` (`yay -S xogram`, из исходников) и `packaging/arch/aur/xogram-bin/PKGBUILD` (`yay -S xogram-bin`, из готового AppImage).
 
 ## 3. Чеклист перед публикацией на GitHub и в AUR
+> **Статус на 2026-12-14:** пустые репозитории на GitHub уже созданы пользователем, но **пуш намеренно отложен** до прогона тестов друзьями на Arch. Когда вернёмся к публикации — **напомнить и дать подробный пошаговый тутор** (с нуля: SSH/токен, 3 сабмодуля, `client`, `main`, Secrets, тег `v7.5.3` и AUR).
+> Регистрация новых аккаунтов в AUR (`aur.archlinux.org/register`) на 2026-12-14 **временно закрыта (HTTP 503)** из-за волны ботов — отслеживать открытие в `aur-general` / Arch News.
+
 1. **Связать `client/` как git submodule** (сейчас `/client/` указан в `.gitignore`, так как это отдельный локальный репозиторий):
    - Запушить `client/` (ветку `xogram`) в отдельный публичный репозиторий, например `https://github.com/<USER>/xogram-client`, и `Telegram/lib_ui` (ветку `xogram-v7.5.3`) в форк `lib_ui` (или оставить патч-файл), затем подключить `client` как submodule в корневом репо — тогда `submodules: recursive` в `.github/workflows/release.yml` отработает автоматически.
 2. **Подставить свой GitHub-логин**:
