@@ -321,13 +321,13 @@ jobs:
           API_HASH="${XOGRAM_API_HASH:-b18441a1ff607e10a989891a5462e627}"
           docker run --rm -u 0 \
             -v "$PWD:/src" \
-            -e API_ID="$API_ID" -e API_HASH="$API_HASH" \
+            -e API_ID="$API_ID" -e API_HASH="$API_HASH" -e RELEASE_VER="$RELEASE_VER" \
             xogram:centos_env bash -lc '
               set -euo pipefail
               # Install pybind11 + Python plugin/ws_proxy packages inside container
               python3 -m pip install --no-cache-dir pybind11 requests beautifulsoup4 lxml packaging pillow pyyaml httpx h2 certifi cryptography
               PYBIND_DIR=$(python3 -c "import pybind11; print(pybind11.get_cmake_dir())")
-              # Build static whisper.cpp (force lib/ instead of Rocky's lib64/)
+              # Build static whisper.cpp (force lib/ instead of lib64/)
               git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper.cpp
               cmake -S /tmp/whisper.cpp -B /tmp/whisper-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
                 -DCMAKE_INSTALL_PREFIX=/src/deps/whisper-install \
@@ -357,7 +357,7 @@ jobs:
               curl -sSL -o /tmp/ffmpeg.tar.xz "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz"
               tar -xJf /tmp/ffmpeg.tar.xz -C /tmp && cp /tmp/ffmpeg-master-latest-linux64-gpl/bin/ffmpeg /src/dist/bin/ffmpeg && chmod +x /src/dist/bin/ffmpeg
               rm -rf /tmp/ffmpeg.tar.xz /tmp/ffmpeg-master-latest-linux64-gpl
-              /src/packaging/appimage/build-appimage.sh /src/dist "/src/xogram-v'"$RELEASE_VER"'-linux-x86_64.AppImage"
+              /src/packaging/appimage/build-appimage.sh /src/dist "/src/xogram-v${RELEASE_VER}-linux-x86_64.AppImage"
             '
 
       - name: Upload Linux AppImage artifact
