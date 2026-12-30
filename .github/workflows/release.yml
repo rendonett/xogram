@@ -63,16 +63,14 @@ jobs:
 
       - name: Prepare TBuild directory layout
         run: |
-          mkdir %userprofile%\TBuild\Libraries
-          mklink /d %GITHUB_WORKSPACE%\TBuild %userprofile%\TBuild
-          mklink /d %userprofile%\TBuild\tdesktop %GITHUB_WORKSPACE%\xogram-src\client
-          echo TBUILD=%GITHUB_WORKSPACE%\TBuild>>%GITHUB_ENV%
-          echo LibrariesPath=%GITHUB_WORKSPACE%\TBuild\Libraries\win64>>%GITHUB_ENV%
+          mkdir %GITHUB_WORKSPACE%\xogram-src\Libraries\win64 2>nul
+          echo TBUILD=%GITHUB_WORKSPACE%\xogram-src>>%GITHUB_ENV%
+          echo LibrariesPath=%GITHUB_WORKSPACE%\xogram-src\Libraries\win64>>%GITHUB_ENV%
 
       - name: Read Windows SDK version & cache key
         shell: pwsh
         run: |
-          $docPath = "$env:TBUILD\tdesktop\docs\building-win.md"
+          $docPath = "$env:TBUILD\client\docs\building-win.md"
           $docText = Get-Content $docPath -Raw
           $wantSdk = if ($docText -match '\*\*([0-9.]+)\*\*\s+SDK version') { $Matches[1] } else { '' }
           $kitsDir = 'C:\Program Files (x86)\Windows Kits\10\Include'
@@ -80,7 +78,7 @@ jobs:
           Write-Host "Requested SDK: $wantSdk | Installed SDKs: $($installed -join ', ')"
           $sdk = if ($wantSdk -and ($installed -contains $wantSdk)) { $wantSdk } elseif ($installed.Count -gt 0) { $installed[0] } else { $wantSdk }
           echo "SDK=$sdk" >> $env:GITHUB_ENV
-          $prepHash = (Get-FileHash "$env:TBUILD\tdesktop\Telegram\build\prepare\prepare.py" -Algorithm SHA256).Hash.ToLower()
+          $prepHash = (Get-FileHash "$env:TBUILD\client\Telegram\build\prepare\prepare.py" -Algorithm SHA256).Hash.ToLower()
           echo "CACHE_KEY=$prepHash-$sdk" >> $env:GITHUB_ENV
           git config --global user.email "release@xogram.local"
           git config --global user.name "xogram-ci"
@@ -108,7 +106,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install "pybind11[global]" requests beautifulsoup4 lxml packaging pillow pyyaml httpx h2 certifi cryptography
           $pybindDir = python -c "import pybind11; print(pybind11.get_cmake_dir())"
+          $pyRoot = python -c "import sys; print(sys.base_prefix)"
           echo "PYBIND11_DIR=$pybindDir" >> $env:GITHUB_ENV
+          echo "PYTHON_ROOT=$pyRoot" >> $env:GITHUB_ENV
 
       - name: Restore ThirdParty cache
         id: cache-third-party
@@ -129,35 +129,51 @@ jobs:
       - name: Prepare upstream tdesktop Windows libraries (Release)
         run: |
           set CARGO_INCREMENTAL=0
-          %TBUILD%\tdesktop\Telegram\build\prepare\win.bat silent
+          set SKIP_DUMPSYMS=1
+          %TBUILD%\client\Telegram\build\prepare\win.bat silent
 
       - name: Prune Libraries build intermediates before caching
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
-          if [[ -f "$TBUILD/tdesktop/Telegram/build/libraries_prune.sh" ]]; then
-            bash "$TBUILD/tdesktop/Telegram/build/libraries_prune.sh" "$LibrariesPath" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*'
+          if [[ -f "$TBUILD/client/Telegram/build/libraries_prune.sh" ]]; then
+            bash "$TBUILD/client/Telegram/build/libraries_prune.sh" "$LibrariesPath" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*'
           fi
 
       - name: Save ThirdParty cache
-        if: steps.cache-third-party.outputs.cache-hit != 'true'
+        if: ${{ steps.cache-third-party.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: ${{ env.TBUILD }}\ThirdParty
           key: ${{ steps.cache-third-party.outputs.cache-primary-key }}
 
       - name: Save Libraries cache
-        if: steps.cache-libs.outputs.cache-hit != 'true'
+        if: ${{ steps.cache-libs.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: ${{ env.LibrariesPath }}
           key: ${{ steps.cache-libs.outputs.cache-primary-key }}
+
+      - name: Save partial ThirdParty cache on failure
+        if: ${{ failure() && steps.cache-third-party.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.TBUILD }}\ThirdParty
+          key: win64-thirdparty-partial-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save partial Libraries cache on failure
+        if: ${{ failure() && steps.cache-libs.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.LibrariesPath }}
+          key: win64-release-libs-partial-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Build static whisper.cpp (Windows MSVC x64)
         shell: pwsh
         run: |
           $wSrc = "$env:TBUILD\whisper.cpp"
           $wBuild = "$env:TBUILD\whisper-build"
-          $wInstall = "$env:GITHUB_WORKSPACE\xogram-src\deps\whisper-install"
+          $wInstall = "$env:TBUILD\deps\whisper-install"
           if (-not (Test-Path "$wInstall\lib\whisper.lib")) {
             git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git $wSrc
             cmake -S $wSrc -B $wBuild -G Ninja -DCMAKE_BUILD_TYPE=Release `
@@ -174,7 +190,7 @@ jobs:
           XOGRAM_API_ID: ${{ secrets.XOGRAM_API_ID }}
           XOGRAM_API_HASH: ${{ secrets.XOGRAM_API_HASH }}
         run: |
-          cd %TBUILD%\tdesktop\Telegram
+          cd %TBUILD%\client\Telegram
           set API_ID=%XOGRAM_API_ID%
           if "%API_ID%"=="" set API_ID=2040
           set API_HASH=%XOGRAM_API_HASH%
@@ -186,14 +202,15 @@ jobs:
             -D TDESKTOP_API_HASH=%API_HASH% ^
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON ^
+            -D Python3_ROOT_DIR=%PYTHON_ROOT% ^
             -D pybind11_DIR=%PYBIND11_DIR% ^
-            -D XOGRAM_WHISPER_INSTALL=%GITHUB_WORKSPACE%\xogram-src\deps\whisper-install
+            -D XOGRAM_WHISPER_INSTALL=%TBUILD%\deps\whisper-install
           cmake --build ..\out --config Release --target Telegram --parallel
 
       - name: Assemble self-contained Windows Portable archive
         shell: pwsh
         run: |
-          $outDir = "$env:TBUILD\tdesktop\out\Release"
+          $outDir = "$env:TBUILD\client\out\Release"
           $stage = "$env:GITHUB_WORKSPACE\xogram-windows-x64-portable"
           New-Item -ItemType Directory -Force -Path "$stage\tools", "$stage\python", "$stage\bundled_plugins", "$stage\tdata" | Out-Null
 
