@@ -306,6 +306,8 @@ jobs:
 
       - name: Build base container image (cached)
         uses: docker/build-push-action@v6
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
         with:
           context: client/Telegram/build/docker/centos_env
           load: true
@@ -377,6 +379,7 @@ jobs:
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
+          pattern: "{windows-portable,linux-appimage}"
           path: release-files
           merge-multiple: true
 
