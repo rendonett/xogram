@@ -9,7 +9,7 @@ pkgver=7.5.3
 pkgrel=1
 pkgdesc="Telegram Desktop client (v7.5.3) with exteraGram plugins, xogram Music, Notes, Studio, tg-ws-proxy & offline Whisper (prebuilt)"
 arch=('x86_64')
-url="https://github.com/YOUR_GITHUB_USER/xogram"
+url="https://github.com/rendonett/xogram"
 license=('GPL-3.0-or-later WITH OpenSSL-exception')
 depends=(
   alsa-lib fontconfig glibc hicolor-icon-theme libglvnd libx11 libxcb
