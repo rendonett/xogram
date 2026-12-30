@@ -327,15 +327,17 @@ jobs:
               # Install pybind11 + Python plugin/ws_proxy packages inside container
               python3 -m pip install --no-cache-dir pybind11 requests beautifulsoup4 lxml packaging pillow pyyaml httpx h2 certifi cryptography
               PYBIND_DIR=$(python3 -c "import pybind11; print(pybind11.get_cmake_dir())")
-              # Build static whisper.cpp
+              # Build static whisper.cpp (force lib/ instead of Rocky's lib64/)
               git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git /tmp/whisper.cpp
               cmake -S /tmp/whisper.cpp -B /tmp/whisper-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
                 -DCMAKE_INSTALL_PREFIX=/src/deps/whisper-install \
+                -DCMAKE_INSTALL_LIBDIR=lib \
                 -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_EXAMPLES=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF \
                 -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
               cmake --build /tmp/whisper-build -j"$(nproc)"
               cmake --install /tmp/whisper-build
-              # Configure & build xogram
+              # Configure & build xogram (pin Python3_EXECUTABLE to python3.11 which has -devel + pybind11)
+              PY_EXE=$(readlink -f /usr/bin/python3)
               cmake -S /src/client -B /tmp/xogram-build -G Ninja \
                 -DCMAKE_BUILD_TYPE=Release \
                 -DCMAKE_INSTALL_PREFIX=/src/dist \
@@ -343,6 +345,8 @@ jobs:
                 -DTDESKTOP_API_HASH="$API_HASH" \
                 -DDESKTOP_APP_DISABLE_AUTOUPDATE=ON \
                 -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
+                -DPython3_EXECUTABLE="$PY_EXE" \
+                -DPython3_FIND_STRATEGY=LOCATION \
                 -Dpybind11_DIR="$PYBIND_DIR" \
                 -DXOGRAM_WHISPER_INSTALL=/src/deps/whisper-install
               cmake --build /tmp/xogram-build -j"$(nproc)"
