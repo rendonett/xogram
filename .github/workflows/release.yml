@@ -196,6 +196,7 @@ jobs:
           set API_HASH=%XOGRAM_API_HASH%
           if "%API_HASH%"=="" set API_HASH=b18441a1ff607e10a989891a5462e627
           call configure.bat x64 ^
+            -T host=x64 ^
             -D CMAKE_CONFIGURATION_TYPES=Release ^
             -D DESKTOP_APP_SPECIAL_TARGET=win64 ^
             -D TDESKTOP_API_ID=%API_ID% ^
