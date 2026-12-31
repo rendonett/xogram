@@ -178,6 +178,7 @@ jobs:
             git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git $wSrc
             cmake -S $wSrc -B $wBuild -G Ninja -DCMAKE_BUILD_TYPE=Release `
               -DCMAKE_INSTALL_PREFIX="$wInstall" `
+              -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
               -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_EXAMPLES=OFF `
               -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF `
               -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
@@ -190,7 +191,7 @@ jobs:
         with:
           variant: ccache
           key: win64-msvc-ccache
-          max-size: 2.5G
+          max-size: 4.5G
           append-timestamp: true
 
       - name: Prepare ccache masquerade wrapper for MSBuild
@@ -232,7 +233,9 @@ jobs:
             -D XOGRAM_WHISPER_INSTALL=%TBUILD%\deps\whisper-install ^
             -D "CMAKE_VS_GLOBALS=CLToolExe=cl.exe;CLToolPath=%CCACHE_WRAP_DIR%;UseMultiToolTask=true;TrackFileAccess=false"
           cmake --build ..\out --config Release --target Telegram --parallel
+          set BUILD_RC=%errorlevel%
           ccache -s
+          exit /b %BUILD_RC%
 
       - name: Assemble self-contained Windows Portable archive
         shell: pwsh
