@@ -185,6 +185,29 @@ jobs:
             cmake --install $wBuild
           }
 
+      - name: Setup ccache for MSVC (fast incremental rebuilds)
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          variant: ccache
+          key: win64-msvc-ccache
+          max-size: 1.5G
+          append-timestamp: true
+
+      - name: Prepare ccache masquerade wrapper for MSBuild
+        shell: pwsh
+        run: |
+          $ccExe = (Get-Command ccache.exe).Source
+          $wrapDir = "$env:RUNNER_TEMP\ccache-bin"
+          New-Item -ItemType Directory -Force -Path $wrapDir | Out-Null
+          Copy-Item $ccExe "$wrapDir\cl.exe" -Force
+          echo "CCACHE_WRAP_DIR=$wrapDir" >> $env:GITHUB_ENV
+          echo "CCACHE_COMPRESS=1" >> $env:GITHUB_ENV
+          echo "CCACHE_COMPRESSLEVEL=6" >> $env:GITHUB_ENV
+          echo "CCACHE_NOHASHDIR=true" >> $env:GITHUB_ENV
+          echo "CCACHE_BASEDIR=$env:TBUILD" >> $env:GITHUB_ENV
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> $env:GITHUB_ENV
+          ccache -z
+
       - name: Configure & build xogram.exe (Release x64)
         env:
           XOGRAM_API_ID: ${{ secrets.XOGRAM_API_ID }}
@@ -205,8 +228,10 @@ jobs:
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON ^
             -D Python3_ROOT_DIR=%PYTHON_ROOT% ^
             -D pybind11_DIR=%PYBIND11_DIR% ^
-            -D XOGRAM_WHISPER_INSTALL=%TBUILD%\deps\whisper-install
+            -D XOGRAM_WHISPER_INSTALL=%TBUILD%\deps\whisper-install ^
+            -D "CMAKE_VS_GLOBALS=CLToolExe=cl.exe;CLToolPath=%CCACHE_WRAP_DIR%;UseMultiToolTask=true;TrackFileAccess=false"
           cmake --build ..\out --config Release --target Telegram --parallel
+          ccache -s
 
       - name: Assemble self-contained Windows Portable archive
         shell: pwsh
@@ -315,18 +340,36 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Restore Linux ccache (fast incremental rebuilds)
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache-linux
+          key: linux-ccache-${{ github.sha }}
+          restore-keys: linux-ccache-
+
       - name: Build xogram + static whisper.cpp inside old-glibc container
         env:
           XOGRAM_API_ID: ${{ secrets.XOGRAM_API_ID }}
           XOGRAM_API_HASH: ${{ secrets.XOGRAM_API_HASH }}
         run: |
+          mkdir -p "$PWD/.ccache-linux"
           API_ID="${XOGRAM_API_ID:-2040}"
           API_HASH="${XOGRAM_API_HASH:-b18441a1ff607e10a989891a5462e627}"
           docker run --rm -u 0 \
             -v "$PWD:/src" \
             -e API_ID="$API_ID" -e API_HASH="$API_HASH" -e RELEASE_VER="$RELEASE_VER" \
+            -e CCACHE_DISABLE=0 \
+            -e CCACHE_DIR=/src/.ccache-linux \
+            -e CCACHE_MAXSIZE=1.5G \
+            -e CCACHE_COMPRESS=1 \
+            -e CCACHE_COMPRESSLEVEL=6 \
+            -e CCACHE_BASEDIR=/src \
+            -e CCACHE_NOHASHDIR=true \
+            -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime \
+            -e CCACHE_PCH_EXTSUM=true \
             xogram:centos_env bash -lc '
               set -euo pipefail
+              ccache -z || true
               # Install pybind11 + Python plugin/ws_proxy packages inside container
               python3 -m pip install --no-cache-dir pybind11 requests beautifulsoup4 lxml packaging pillow pyyaml httpx h2 certifi cryptography
               PYBIND_DIR=$(python3 -c "import pybind11; print(pybind11.get_cmake_dir())")
@@ -353,6 +396,7 @@ jobs:
                 -Dpybind11_DIR="$PYBIND_DIR" \
                 -DXOGRAM_WHISPER_INSTALL=/src/deps/whisper-install
               cmake --build /tmp/xogram-build -j"$(nproc)"
+              ccache -s || true
               cmake --install /tmp/xogram-build --strip
               # Package universal AppImage inside old-glibc container (bundle yt-dlp + static ffmpeg)
               curl -sSL -o /src/dist/bin/yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux"
@@ -362,6 +406,17 @@ jobs:
               rm -rf /tmp/ffmpeg.tar.xz /tmp/ffmpeg-master-latest-linux64-gpl
               /src/packaging/appimage/build-appimage.sh /src/dist "/src/xogram-v${RELEASE_VER}-linux-x86_64.AppImage"
             '
+
+      - name: Fix Linux ccache permissions
+        if: ${{ !cancelled() }}
+        run: sudo chown -R "$(id -u):$(id -g)" "$PWD/.ccache-linux" || true
+
+      - name: Save Linux ccache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache-linux
+          key: linux-ccache-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload Linux AppImage artifact
         uses: actions/upload-artifact@v4

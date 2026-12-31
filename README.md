@@ -70,9 +70,21 @@ xogram делается как полноценный повседневный �
 Скачай `xogram-v7.5.3-windows-x64-portable.zip` со страницы **Releases**, распакуй в любую папку и запускай `xogram.exe`.
 Внутри архива уже всё лежит: встроенный Python, `tg-ws-proxy`, 35+ плагинов, `yt-dlp.exe` и `ffmpeg.exe`. Ничего дополнительно ставить не нужно, данные хранятся рядом в `tdata/`.
 
-### Linux — универсальный AppImage
+### Linux — установка одной командой (без `sudo`)
 
-Работает на Ubuntu 22.04+, Debian 12+, Fedora, Arch, CachyOS, openSUSE и SteamOS:
+Работает на любом дистрибутиве (**Arch, CachyOS, Ubuntu 22.04+, Debian 12+, Fedora, openSUSE, SteamOS**) — скачивает свежий AppImage, проверяет SHA256, распаковывает в `~/.local/share/xogram-app` (FUSE2 не нужен), сразу создаёт `.desktop`-ярлык в меню приложений, иконки и команду `xogram`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rendonett/xogram/main/scripts/install.sh | bash
+```
+
+Обновление — та же команда. Удаление (без потери переписок):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rendonett/xogram/main/scripts/install.sh | bash -s -- --uninstall
+```
+
+Можно также скачать и запускать **`xogram-v7.5.3-linux-x86_64.AppImage`** напрямую без установки:
 
 ```bash
 chmod +x xogram-v7.5.3-linux-x86_64.AppImage
