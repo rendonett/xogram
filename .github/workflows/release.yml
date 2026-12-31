@@ -209,6 +209,7 @@ jobs:
           ccache -z
 
       - name: Configure & build xogram.exe (Release x64)
+        timeout-minutes: 285
         env:
           XOGRAM_API_ID: ${{ secrets.XOGRAM_API_ID }}
           XOGRAM_API_HASH: ${{ secrets.XOGRAM_API_HASH }}
@@ -348,6 +349,7 @@ jobs:
           restore-keys: linux-ccache-
 
       - name: Build xogram + static whisper.cpp inside old-glibc container
+        timeout-minutes: 285
         env:
           XOGRAM_API_ID: ${{ secrets.XOGRAM_API_ID }}
           XOGRAM_API_HASH: ${{ secrets.XOGRAM_API_HASH }}
