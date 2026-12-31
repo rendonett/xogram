@@ -190,7 +190,7 @@ jobs:
         with:
           variant: ccache
           key: win64-msvc-ccache
-          max-size: 1.5G
+          max-size: 2.5G
           append-timestamp: true
 
       - name: Prepare ccache masquerade wrapper for MSBuild
