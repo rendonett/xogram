@@ -168,7 +168,7 @@ jobs:
           path: ${{ env.LibrariesPath }}
           key: win64-release-libs-partial-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - name: Build static whisper.cpp (Windows MSVC x64)
+      - name: Build static whisper.cpp (Windows MSVC x64, static /MT CRT)
         shell: pwsh
         run: |
           $wSrc = "$env:TBUILD\whisper.cpp"
@@ -178,6 +178,7 @@ jobs:
             git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git $wSrc
             cmake -S $wSrc -B $wBuild -G Ninja -DCMAKE_BUILD_TYPE=Release `
               -DCMAKE_INSTALL_PREFIX="$wInstall" `
+              -DCMAKE_POLICY_DEFAULT_CMP0091=NEW `
               -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
               -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_EXAMPLES=OFF `
               -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF `
@@ -185,12 +186,32 @@ jobs:
             cmake --build $wBuild --parallel
             cmake --install $wBuild
           }
+          # Fail fast if any whisper/ggml static lib accidentally compiled with dynamic /MD instead of static /MT
+          foreach ($lib in @('whisper.lib','ggml.lib','ggml-cpu.lib','ggml-base.lib')) {
+            $dirOut = & dumpbin /directives "$wInstall\lib\$lib" | Out-String
+            if ($dirOut -match 'DEFAULTLIB:"?MSVC(P)?RT') {
+              Write-Error "$lib references dynamic CRT (/MD) instead of /MT!`n$dirOut"
+              exit 1
+            }
+          }
+          Write-Host "Verified all 4 whisper.cpp libs use static /MT CRT cleanly!"
+
+      - name: Install ccache 4.14.4 (with full MSVC /Yc+/Yu PCH support)
+        shell: pwsh
+        run: |
+          $ccZip = "$env:RUNNER_TEMP\ccache.zip"
+          $ccDir = "$env:RUNNER_TEMP\ccache-4.14.4"
+          Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-windows-x86_64.zip" -OutFile $ccZip
+          Expand-Archive -Path $ccZip -DestinationPath $ccDir -Force
+          $ccBinDir = (Get-ChildItem $ccDir -Recurse -Filter "ccache.exe" | Select-Object -First 1).DirectoryName
+          echo "$ccBinDir" >> $env:GITHUB_PATH
+          & "$ccBinDir\ccache.exe" --version
 
       - name: Setup ccache for MSVC (fast incremental rebuilds)
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           variant: ccache
-          key: win64-msvc-ccache
+          key: win64-msvc-ccache-v414
           max-size: 4.5G
           append-timestamp: true
 
@@ -198,6 +219,8 @@ jobs:
         shell: pwsh
         run: |
           $ccExe = (Get-Command ccache.exe).Source
+          Write-Host "Using ccache: $ccExe"
+          & $ccExe --version
           $wrapDir = "$env:RUNNER_TEMP\ccache-bin"
           New-Item -ItemType Directory -Force -Path $wrapDir | Out-Null
           Copy-Item $ccExe "$wrapDir\cl.exe" -Force
