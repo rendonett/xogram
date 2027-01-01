@@ -232,6 +232,25 @@ jobs:
           echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> $env:GITHUB_ENV
           ccache -z
 
+      - name: Expand Windows pagefile for large MSVC link (avoid LNK1102 OOM)
+        shell: pwsh
+        run: |
+          try {
+            $cs = Get-CimInstance Win32_ComputerSystem
+            if ($cs.AutomaticManagedPagefile) {
+              Set-CimInstance -InputObject $cs -Property @{ AutomaticManagedPagefile = $false }
+            }
+            $pf = Get-CimInstance Win32_PageFileSetting -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($pf) {
+              Set-CimInstance -InputObject $pf -Property @{ InitialSize = 16384; MaximumSize = 24576 }
+            } else {
+              New-CimInstance -ClassName Win32_PageFileSetting -Property @{ Name = 'C:\pagefile.sys'; InitialSize = 16384; MaximumSize = 24576 } | Out-Null
+            }
+            Write-Host "Pagefile configured (16-24 GB)."
+          } catch {
+            Write-Host "Pagefile tweak skipped: $_"
+          }
+
       - name: Configure & build xogram.exe (Release x64)
         timeout-minutes: 285
         env:
