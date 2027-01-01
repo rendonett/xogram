@@ -251,8 +251,7 @@ jobs:
             Write-Host "Pagefile tweak skipped: $_"
           }
 
-      - name: Configure & build xogram.exe (Release x64)
-        timeout-minutes: 285
+      - name: Configure xogram.exe (Release x64)
         env:
           XOGRAM_API_ID: ${{ secrets.XOGRAM_API_ID }}
           XOGRAM_API_HASH: ${{ secrets.XOGRAM_API_HASH }}
@@ -274,6 +273,22 @@ jobs:
             -D pybind11_DIR=%PYBIND11_DIR% ^
             -D XOGRAM_WHISPER_INSTALL=%TBUILD%\deps\whisper-install ^
             -D "CMAKE_VS_GLOBALS=CLToolExe=cl.exe;CLToolPath=%CCACHE_WRAP_DIR%;UseMultiToolTask=true;TrackFileAccess=false"
+
+      - name: Strip /DEBUG from Telegram.vcxproj linker (prevent LNK1102 OOM without invalidating ccache)
+        shell: pwsh
+        run: |
+          $f = "$env:TBUILD\client\out\Telegram\Telegram.vcxproj"
+          $c = Get-Content $f -Raw
+          $c = $c -replace '<GenerateDebugInformation>[^<]+</GenerateDebugInformation>', '<GenerateDebugInformation>false</GenerateDebugInformation>'
+          $c = $c -replace '(?i)/DEBUG(?![:\w])', '/DEBUG:NONE'
+          Set-Content -Path $f -Value $c -NoNewline
+          Write-Host "Patched $f link flags:"
+          Select-String -Path $f -Pattern 'GenerateDebugInformation|/DEBUG' | ForEach-Object { Write-Host $_.Line.Trim() }
+
+      - name: Build xogram.exe (Release x64)
+        timeout-minutes: 285
+        run: |
+          cd %TBUILD%\client\Telegram
           cmake --build ..\out --config Release --target Telegram --parallel
           set BUILD_RC=%errorlevel%
           ccache -s
