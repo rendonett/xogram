@@ -129,6 +129,7 @@ cd packaging/arch && makepkg -f
 Подробности по сборке, `ccache`, `niri`/KDE/Windows и структуре модулей — в папке [docs/](docs/):
 
 - [docs/building.md](docs/building.md) — сборка, `ccache`, очистка кэша
+- [docs/CI_TROUBLESHOOTING.md](docs/CI_TROUBLESHOOTING.md) — разбор всех граблей Windows/Linux CI и кэша `ccache`
 - [docs/platforms.md](docs/platforms.md) — особенности niri, KDE Plasma и Windows Portable
 - [docs/plugins.md](docs/plugins.md) — API плагинов и совместимость с exteraGram ([отчёт](docs/compat.md))
 - [docs/ARCHITECTURE_JOURNAL.md](docs/ARCHITECTURE_JOURNAL.md) — инженерный журнал всех изменений
