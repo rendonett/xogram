@@ -450,17 +450,17 @@ jobs:
           docker run --rm -u 0 \
             -v "$PWD:/src" \
             -e API_ID="$API_ID" -e API_HASH="$API_HASH" -e RELEASE_VER="$RELEASE_VER" \
-            -e CCACHE_DISABLE=false \
             -e CCACHE_DIR=/src/.ccache-linux \
             -e CCACHE_MAXSIZE=1.5G \
-            -e CCACHE_COMPRESS=true \
+            -e CCACHE_COMPRESS=1 \
             -e CCACHE_COMPRESSLEVEL=6 \
             -e CCACHE_BASEDIR=/src \
-            -e CCACHE_NOHASHDIR=true \
+            -e CCACHE_NOHASHDIR=1 \
             -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime \
-            -e CCACHE_PCH_EXTSUM=true \
+            -e CCACHE_PCH_EXTSUM=1 \
             xogram:centos_env bash -lc '
               set -euo pipefail
+              unset CCACHE_DISABLE
               ccache -z || true
               # Install pybind11 + Python plugin/ws_proxy packages inside container
               python3 -m pip install --no-cache-dir pybind11 requests beautifulsoup4 lxml packaging pillow pyyaml httpx h2 certifi cryptography

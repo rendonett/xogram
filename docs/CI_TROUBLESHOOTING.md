@@ -98,10 +98,10 @@
 ### 3.5. Осторожно с апострофами внутри `docker run ... bash -lc '...'`
 - Любой апостроф (даже в комментарии вроде `# Rocky's lib64`) закрывает одинарные кавычки. Переменные снаружи прокидывать через `-e VAR="$VAR"`, а не `'"$VAR"'`, и прогонять `bash -n` локально перед пушем.
 
-### 3.6. `ccache 4.x` в контейнере: `invalid boolean environment variable value "0"`
-- **Симптом:** после сборки `centos_env` первый вызов `cmake` (`whisper.cpp`) падает за 5 секунд с ошибкой `ccache: error: invalid boolean environment variable value "0"`.
-- **Причина:** в `ccache 4.x` булевы переменные (`CCACHE_DISABLE`, `CCACHE_COMPRESS`, `CCACHE_NOHASHDIR` и т. д.) принимают только `true` / `false`, а не `0`/`1`.
-- **Правило:** всегда писать `-e CCACHE_DISABLE=false` и `-e CCACHE_COMPRESS=true` (плюс `cache-to: type=gha,mode=min` для Docker Buildx, чтобы вместе с Windows укладываться в 10 ГБ кэша репозитория).
+### 3.6. `ccache` в контейнере `centos_env`: `invalid boolean environment variable value "0"/"false"`
+- **Симптом:** после сборки `centos_env` первый вызов `cmake` (`whisper.cpp`) падает за 5 секунд с `ccache: error: invalid boolean environment variable value "0"` (или `"false"`).
+- **Причина:** `centos_env/Dockerfile` выставляет `ENV CCACHE_DISABLE=true`, а в `ccache` булевы переменные **нельзя** выключать через `=0` или `=false` — для включения/переопределения нужно либо `unset CCACHE_DISABLE` внутри контейнера, либо `CCACHE_NODISABLE=1`.
+- **Правило:** не передавать `-e CCACHE_DISABLE=...` в `docker run`, а делать `unset CCACHE_DISABLE` первой строкой внутри `bash -lc`, и для включения флагов писать `=1` (`CCACHE_COMPRESS=1`, `CCACHE_NOHASHDIR=1`, `CCACHE_PCH_EXTSUM=1`). Плюс `cache-to: type=gha,mode=min` для Docker Buildx, чтобы вместе с Windows укладываться в 10 ГБ кэша репозитория.
 
 ---
 
