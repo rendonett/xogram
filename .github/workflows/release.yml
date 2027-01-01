@@ -274,16 +274,21 @@ jobs:
             -D XOGRAM_WHISPER_INSTALL=%TBUILD%\deps\whisper-install ^
             -D "CMAKE_VS_GLOBALS=CLToolExe=cl.exe;CLToolPath=%CCACHE_WRAP_DIR%;UseMultiToolTask=true;TrackFileAccess=false"
 
-      - name: Strip /DEBUG from Telegram.vcxproj linker (prevent LNK1102 OOM without invalidating ccache)
+      - name: Patch Telegram.vcxproj linker (/DEBUG:NONE & /DEPENDENTLOADFLAG:0xA00)
         shell: pwsh
         run: |
           $f = "$env:TBUILD\client\out\Telegram\Telegram.vcxproj"
           $c = Get-Content $f -Raw
+          # 1. Disable huge Release PDB generation (prevents LNK1102 OOM on 16GB runner)
           $c = $c -replace '<GenerateDebugInformation>[^<]+</GenerateDebugInformation>', '<GenerateDebugInformation>false</GenerateDebugInformation>'
           $c = $c -replace '(?i)/DEBUG(?![:\w])', '/DEBUG:NONE'
+          # 2. Allow Windows PE loader to find bundled python312.dll in xogram.exe's own folder
+          #    (0xA00 = LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32;
+          #    still blocks CWD hijack, unlike stock 0x800 which blocked python312.dll next to xogram.exe!)
+          $c = $c -replace '(?i)/DEPENDENTLOADFLAG:0x800', '/DEPENDENTLOADFLAG:0xA00'
           Set-Content -Path $f -Value $c -NoNewline
           Write-Host "Patched $f link flags:"
-          Select-String -Path $f -Pattern 'GenerateDebugInformation|/DEBUG' | ForEach-Object { Write-Host $_.Line.Trim() }
+          Select-String -Path $f -Pattern 'GenerateDebugInformation|/DEBUG|DEPENDENTLOADFLAG' | ForEach-Object { Write-Host $_.Line.Trim() }
 
       - name: Build xogram.exe (Release x64)
         timeout-minutes: 285
@@ -312,10 +317,19 @@ jobs:
           $pyTag = python -c "import sys; print(f'{sys.version_info.major}{sys.version_info.minor}')"
           Copy-Item "$pyRoot\python*.dll" "$stage\" -ErrorAction SilentlyContinue
           Copy-Item "$pyRoot\vcruntime*.dll" "$stage\" -ErrorAction SilentlyContinue
+          # Also bundle VC++ CRT redistributable DLLs (vcruntime140, vcruntime140_1, msvcp140) for clean Windows PCs
+          if ($env:VCToolsRedistDir) {
+            Get-ChildItem "$env:VCToolsRedistDir\x64\Microsoft.VC*.CRT\*.dll" -ErrorAction SilentlyContinue |
+              Copy-Item -Destination "$stage\" -Force
+          }
           New-Item -ItemType Directory -Force -Path "$stage\python_home" | Out-Null
           Copy-Item "$pyRoot\python.exe" "$stage\python_home\python.exe" -ErrorAction SilentlyContinue
           Copy-Item "$pyRoot\python*.dll" "$stage\python_home\" -ErrorAction SilentlyContinue
           Copy-Item "$pyRoot\vcruntime*.dll" "$stage\python_home\" -ErrorAction SilentlyContinue
+          if ($env:VCToolsRedistDir) {
+            Get-ChildItem "$env:VCToolsRedistDir\x64\Microsoft.VC*.CRT\*.dll" -ErrorAction SilentlyContinue |
+              Copy-Item -Destination "$stage\python_home\" -Force
+          }
           Copy-Item -Recurse "$pyRoot\Lib" "$stage\python_home\Lib"
           Copy-Item -Recurse "$pyRoot\DLLs" "$stage\python_home\DLLs"
           Remove-Item -Recurse -Force "$stage\python_home\Lib\test", "$stage\python_home\Lib\tkinter", "$stage\python_home\Lib\idlelib", "$stage\python_home\Lib\ensurepip" -ErrorAction SilentlyContinue
@@ -329,6 +343,21 @@ jobs:
           ) -join "`r`n" | Set-Content -Encoding ASCII "$stage\python$pyTag._pth"
           Copy-Item -Recurse "$env:GITHUB_WORKSPACE\xogram-src\client\Telegram\SourceFiles\xogram\python\*" "$stage\python\"
           Copy-Item "$env:GITHUB_WORKSPACE\xogram-src\client\Telegram\SourceFiles\mtproto\scheme\api.tl" "$stage\python\xogram_runtime\api.tl"
+
+          # 2b. Verify PE DependentLoadFlags (must NOT be 0x800), bundled python312.dll, and embedded Python imports!
+          if (-not (Test-Path "$stage\python$pyTag.dll")) {
+            throw "Missing $stage\python$pyTag.dll in portable staging directory!"
+          }
+          $lc = & dumpbin /loadconfig "$stage\xogram.exe" | Out-String
+          Write-Host ($lc | Select-String -Pattern "Dependent Load Flag")
+          if ($lc -match '00000800\s+Dependent Load Flag') {
+            throw "xogram.exe still has DependentLoadFlags=0x800 (blocks loading python$pyTag.dll from app dir)!"
+          }
+          Write-Host "=== xogram.exe DLL dependents ==="
+          & dumpbin /dependents "$stage\xogram.exe"
+          Write-Host "=== Smoke-testing bundled portable Python ==="
+          & "$stage\python_home\python.exe" -I -c "import sys; sys.path[:0]=['$($stage -replace '\\','/')/python_home/Lib','$($stage -replace '\\','/')/python_home/Lib/site-packages','$($stage -replace '\\','/')/python_home/DLLs','$($stage -replace '\\','/')/python']; import ssl, sqlite3, httpx, h2, cryptography, PIL, lxml, bs4, yaml; print('PORTABLE PYTHON SMOKE TEST OK:', sys.version)"
+          if ($LASTEXITCODE -ne 0) { throw "Bundled portable Python smoke test failed!" }
 
           # 3. Bundled plugins (strictly *.plugin, zero *.key)
           Get-ChildItem "$env:GITHUB_WORKSPACE\xogram-src\plugins\*.plugin" | Copy-Item -Destination "$stage\bundled_plugins\"

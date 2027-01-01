@@ -40,7 +40,17 @@
 - **Ловушка CMake:** `common_options` (`INTERFACE`) дописывает `/DEBUG` **после** `target_link_options(Telegram PRIVATE /DEBUG:NONE)`, поэтому `PRIVATE /DEBUG:NONE` перетирается. Переменная `_LINK_` также читается **до** аргументов командной строки.
 - **Правило:** между `configure.bat` и `cmake --build` патчить `client/out/Telegram/Telegram.vcxproj` (`<GenerateDebugInformation>false</GenerateDebugInformation>` + замена `/DEBUG` → `/DEBUG:NONE`) — это **не трогает флаги `cl.exe`** (0% сброса `ccache`!) и роняет пиковое потребление RAM линкера с ~18 ГБ до ~2.5 ГБ.
 
-### 1.8. Код-стайл C++, который прощает GCC, но ломает MSVC (`/WX` / `C2220`)
+### 1.8. «Система не обнаружила `python312.dll`» на Windows (`/DEPENDENTLOADFLAG:0x800` и `SetDefaultDllDirectories`)
+- **Симптом:** при запуске `xogram.exe` на Windows вылетает системная ошибка *«система не обнаружила python312.dll»*, хотя `python312.dll` лежит буквально рядом с `xogram.exe`! (К наличию официального Telegram на ПК это отношения не имеет.)
+- **Причина (2 уровня):**
+  1. `client/cmake/options_win.cmake` передаёт линкеру `/DEPENDENTLOADFLAG:0x800` (`LOAD_LIBRARY_SEARCH_SYSTEM32`), из-за чего Windows PE Loader ищет все статически прилинкованные DLL **только** в `C:\Windows\System32` и игнорирует папку рядом с `xogram.exe`.
+  2. После старта `base_windows_safe_library.cpp` вызывает `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)`, что ломает подгрузку `.pyd`-расширений Python (`_ssl.pyd` → `libssl-3.dll`, `cryptography`, `PIL`, `lxml`).
+- **Правило:**
+  1. В `release.yml` патчить `/DEPENDENTLOADFLAG:0x800` → `/DEPENDENTLOADFLAG:0xA00` (`APPLICATION_DIR | SYSTEM32`, CWD-hijack остаётся заблокированным!) и проверять через `dumpbin /loadconfig`.
+  2. В `xogram_plugins.cpp` перед `py::initialize_interpreter` разрешать `LOAD_LIBRARY_SEARCH_DEFAULT_DIRS` + `AddDllDirectory` и `os.add_dll_directory` для `cExeDir()`, `python_home/` и `python_home/DLLs/`.
+  3. Класть VC++ CRT redistributable DLLs (`vcruntime140*.dll`, `msvcp140.dll`) рядом с `xogram.exe` и в `python_home/`, и прогонять smoke-тест импортов Python прямо в CI.
+
+### 1.9. Код-стайл C++, который прощает GCC, но ломает MSVC (`/WX` / `C2220`)
 При написании нового кода в `client/Telegram/SourceFiles/xogram/` помнить 5 правил для MSVC:
 1. **Никогда не называть переменные `near` или `far`** — `<Windows.h>` делает `#define near` / `#define far` (ломает `const auto near = ...`).
 2. **Не использовать вложенные `[=]`-лямбды внутри внешних лямбд без `this`** (`[weak, ...]`) — MSVC падает с `C3493: 'this' cannot be implicitly captured`. Всегда писать явный список захвата `[weak, reply, ...]` и `QObject::connect(...)` + `ClassName::staticHelper(...)`.
