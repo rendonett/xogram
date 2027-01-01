@@ -98,6 +98,11 @@
 ### 3.5. Осторожно с апострофами внутри `docker run ... bash -lc '...'`
 - Любой апостроф (даже в комментарии вроде `# Rocky's lib64`) закрывает одинарные кавычки. Переменные снаружи прокидывать через `-e VAR="$VAR"`, а не `'"$VAR"'`, и прогонять `bash -n` локально перед пушем.
 
+### 3.6. `ccache 4.x` в контейнере: `invalid boolean environment variable value "0"`
+- **Симптом:** после сборки `centos_env` первый вызов `cmake` (`whisper.cpp`) падает за 5 секунд с ошибкой `ccache: error: invalid boolean environment variable value "0"`.
+- **Причина:** в `ccache 4.x` булевы переменные (`CCACHE_DISABLE`, `CCACHE_COMPRESS`, `CCACHE_NOHASHDIR` и т. д.) принимают только `true` / `false`, а не `0`/`1`.
+- **Правило:** всегда писать `-e CCACHE_DISABLE=false` и `-e CCACHE_COMPRESS=true` (плюс `cache-to: type=gha,mode=min` для Docker Buildx, чтобы вместе с Windows укладываться в 10 ГБ кэша репозитория).
+
 ---
 
 ## 4. Репозитории, сабмодули и квоты GitHub Actions

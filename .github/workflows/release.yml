@@ -429,7 +429,7 @@ jobs:
           load: true
           tags: xogram:centos_env
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: type=gha,mode=min
 
       - name: Restore Linux ccache (fast incremental rebuilds)
         uses: actions/cache/restore@v4
@@ -450,10 +450,10 @@ jobs:
           docker run --rm -u 0 \
             -v "$PWD:/src" \
             -e API_ID="$API_ID" -e API_HASH="$API_HASH" -e RELEASE_VER="$RELEASE_VER" \
-            -e CCACHE_DISABLE=0 \
+            -e CCACHE_DISABLE=false \
             -e CCACHE_DIR=/src/.ccache-linux \
             -e CCACHE_MAXSIZE=1.5G \
-            -e CCACHE_COMPRESS=1 \
+            -e CCACHE_COMPRESS=true \
             -e CCACHE_COMPRESSLEVEL=6 \
             -e CCACHE_BASEDIR=/src \
             -e CCACHE_NOHASHDIR=true \
