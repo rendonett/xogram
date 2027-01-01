@@ -45,5 +45,6 @@
    - После публикации Release обновить `sha256sums` в `packaging/arch/aur/xogram-bin/PKGBUILD` (`updpkgsums`) и выложить оба пакета в AUR.
 
 ## 4. Будущие идеи (Post-v7.5.3)
+- **xogram Native Updater с бэкапом и откатом** ✅ *(реализовано 2027-01-01)*: `client/Telegram/SourceFiles/xogram/updater/xogram_updater.{h,cpp}` — проверка GitHub Releases (`rendonett/xogram`), нативная кнопка снизу в списке диалогов (`_updateTelegram`), потоковый SHA256 (`SHA256SUMS.txt`), автоматический бэкап прошлой версии + 1-клик откат из настроек и аварийные `rollback.cmd` / `rollback.sh` (Windows Portable, Linux AppImage, Linux `~/.local/share/xogram-app`, системный пакет Arch). Тест: `python3 tests/test_updater_flows.py`.
 - **xogram Community Badges & Mutual Fake Gifts**: лёгкий публичный реестр (на своём VPS / подписанные JSON-манифесты по `user_id` с opt-in в настройках) — клиенты xogram видят уникальные бейджи возле имён «своих» и локально скрафченные NFT-подарки друзей в xogram.
-- **Проверка Windows Portable на реальной Windows 11 VM** после первого прогона `release.yml`.
+- **xogram Music v2 (уровень NoverPlay / Dotify)**: предзагрузка следующего трека + Crossfade/Gapless, скачивание обложек в HD (`-original` / `1080×1080` / `3000×3000`), кнопка «Другой вариант…» (`yt-dlp` топ-5), «Отправить другу» с тегами и обложкой, умная локальная «Моя волна» (`/related`), синхронизация через Избранное Telegram, синхротексты и комнаты совместного прослушивания.

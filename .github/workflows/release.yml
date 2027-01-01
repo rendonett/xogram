@@ -272,6 +272,7 @@ jobs:
             -D Python3_ROOT_DIR=%PYTHON_ROOT% ^
             -D pybind11_DIR=%PYBIND11_DIR% ^
             -D XOGRAM_WHISPER_INSTALL=%TBUILD%\deps\whisper-install ^
+            -D XOGRAM_RELEASE_VERSION=%RELEASE_VER% ^
             -D "CMAKE_VS_GLOBALS=CLToolExe=cl.exe;CLToolPath=%CCACHE_WRAP_DIR%;UseMultiToolTask=true;TrackFileAccess=false"
 
       - name: Patch Telegram.vcxproj linker (/DEBUG:NONE & /DEPENDENTLOADFLAG:0xA00)
@@ -485,7 +486,8 @@ jobs:
                 -DPython3_EXECUTABLE="$PY_EXE" \
                 -DPython3_FIND_STRATEGY=LOCATION \
                 -Dpybind11_DIR="$PYBIND_DIR" \
-                -DXOGRAM_WHISPER_INSTALL=/src/deps/whisper-install
+                -DXOGRAM_WHISPER_INSTALL=/src/deps/whisper-install \
+                -DXOGRAM_RELEASE_VERSION="$RELEASE_VER"
               cmake --build /tmp/xogram-build -j"$(nproc)"
               ccache -s || true
               cmake --install /tmp/xogram-build --strip
