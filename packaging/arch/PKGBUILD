@@ -7,7 +7,7 @@
 _root="$(realpath "$startdir/../..")"
 
 pkgname=xogram
-pkgver=7.5.3.r30692.g082c23caff
+pkgver=7.6.0.r31644.g33976ca12d
 pkgrel=1
 pkgdesc="Telegram Desktop client with exteraGram plugins, xogram Music, Notes, Studio & offline Whisper (self-contained codecs)"
 arch=('x86_64')
