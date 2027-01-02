@@ -1,11 +1,11 @@
-# xogram — Текущее состояние проекта и релизный чеклист (v7.5.3)
+# xogram — Текущее состояние проекта и релизный чеклист (v7.6.0)
 
 Этот файл — краткий инженерный снимок проекта, чтобы в любом новом диалоге мгновенно видеть актуальную базу, готовые сборки, тесты и шаги перед публичным релизом.
 
 ## 1. Базовая версия и ветки
-- **Корневой репозиторий** (`/mnt/rendo/codecodecode/xogram`, ветка `main`): документация, скрипты сборки, плагины (`plugins/*.plugin`), упаковка (Arch / AUR / AppImage), GitHub Actions CI, тесты (`tests/test_runtime.py`).
-- **Клиент** (`client/`, отдельный git-репозиторий, ветка `xogram`): портирован на **Telegram Desktop v7.5.3** (`7005003`), включает наследие AyuGram и изолированные модули `Telegram/SourceFiles/xogram/`.
-- **Сабмодуль `client/Telegram/lib_ui`** (ветка `xogram-v7.5.3`): ребейзнут на `v7.5.3` с патчами AyuGram и Vulkan RHI.
+- **Корневой репозиторий** (`/mnt/rendo/codecodecode/xogram`, ветка `main`): документация, скрипты сборки, плагины (`plugins/*.plugin`), упаковка (Arch / AUR / AppImage), GitHub Actions CI, тесты (`tests/test_runtime.py`, `tests/test_stage4_features.py`, `tests/test_updater_flows.py`).
+- **Клиент** (`client/`, отдельный git-репозиторий, ветка `xogram`): портирован на **Telegram Desktop v7.6.0** (`7006000`, MTProto LAYER 239), включает наследие AyuGram и изолированные модули `Telegram/SourceFiles/xogram/`.
+- **Сабмодули-форки**: `client/Telegram/lib_ui` (ветка `xogram-v7.6.0`, с патчами AyuGram и NVIDIA Wayland Vulkan RHI фиксом), `client/Telegram/lib_spellcheck` (ветка `xogram-v7.6.0`, hunspell фикс), `client/Telegram/codegen` (ветка `xogram-v7.4.7`), плюс `AyuGram/lib_tl` (`2a239fd`) и `AyuGram/lib_icu` (`62f9a5f` — ICU 79.1 со скрытыми символами для WebKitGTK).
 
 ## 2. Ключевые подсистемы (состояние на 2026-12-14)
 1. **Ядро Telegram Desktop v7.5.3**:
@@ -66,3 +66,10 @@
     - Движок по умолчанию переведён с тяжёлого `whisper.cpp` на лёгкий встроенный **Telegram TinyASR** (`Core::App().speechCatalog()` + `Speech::RecognitionFile` + автоопределение языка `tinylid` + автоматическая подгрузка модели по требованию) с мягким фолбэком на `whisper.cpp` и переключателем движка в настройках.
     - Исправлена расшифровка исходящих ГС в основном окне чата (`HistoryWidget` теперь подключён к `transcribeVoiceRequests`, как и `ComposeControls`), добавлено 3 режима отправки ГС (**«Обычное ГС»**, **«Только текст вместо ГС»**, **«ГС + текст подписью»** через нативный `caption` у `sendVoiceMessage`) + тумблер мгновенной отправки vs вставки в поле ввода, переключение в **Настройки → xogram → Голос в текст при отправке**, в **Appearance → Voice-to-Text** и быстрым ПКМ по пилюле `→ Text` во время записи.
   - Тест-набор: `python3 tests/test_stage4_features.py`.
+
+## 5. Портирование на Telegram Desktop v7.6.0 (2027-01-02)
+- **Ядро Telegram Desktop v7.6.0 (`9c7a5c6e29`, LAYER 239)**:
+  - Влиты все 1250 изменённых файлов апстрима (53 конфликтных файла разобраны вручную с сохранением 100% функционала xogram и AyuGram), обновлены все 17 сабмодулей (включая новый Rust-движок `TelegramMessenger/libprisma` внутри `TelegramWidgetHelper`, `tgcalls`, `lib_webview`, `lib_ui`, `lib_spellcheck`, `lib_tl`, `lib_icu`).
+  - Нативные зависимости обновлены и пересобраны локально: `tdesktop-rust` (обновлённый `tinyasr` `bd8e5990` с поддержкой пунктуации абзацев) и `tg_owt` (`6ead2b1652`). В `scripts/build.sh` вынесены `CARGO_HOME`/`TMPDIR` на `/mnt/rendo`.
+  - Сохранена 100% совместимость всех модулей xogram: TinyASR + 3 режима исходящих ГС (`FileLoadTask::VoiceArgs::caption` рядом с нативным `HistoryTranscription`, обновлённая сигнатура `sendVoiceMessage`), Fake NFT Gifts v2.5 + Fake Stars v2.0 на LAYER 239 (`starGiftUnique#c6f3afb3`, мгновенный `Action::HostChange` в `RequestCraft`), `xogram_runtime.tl` (2752 конструктора), Canvas v7.6.0 (`_dot`/`_pixmapOrigin` + кастомные кисти/симметрия/стабилизатор), `AyuUserpic::ApplyFrameRounding` на `Ui::CachedCornersMasks`, флаг `--ghost`/`-ghost` перенесён в новый `Core::Cli`, официальный автоапдейтер Telegram отключён (`UpdaterIsDisabled = true`), работает нативный `Xogram::Updater`.
+  - Проверки: локальная сборка Release + `dist/bin/xogram` (`7.6.0 Stable`, `TelegramWidgetHelper` собран), offscreen smoke test (`SMOKE_RC=124`, `Launched version: 7006000`, `OpenGL RHI`, Python 3.14.9 runtime started), `test_runtime.py` + `test_stage4_features.py` + `test_updater_flows.py` — 100% PASS.

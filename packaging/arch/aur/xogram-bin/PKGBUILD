@@ -5,9 +5,9 @@
 # on Qt/Python/libjxl rolling updates).
 
 pkgname=xogram-bin
-pkgver=7.5.3
+pkgver=7.6.0
 pkgrel=1
-pkgdesc="Telegram Desktop client (v7.5.3) with exteraGram plugins, xogram Music, Notes, Studio, tg-ws-proxy & offline Whisper (prebuilt)"
+pkgdesc="Telegram Desktop client (v7.6.0) with exteraGram plugins, xogram Music, Notes, Studio, tg-ws-proxy & TinyASR/Whisper (prebuilt)"
 arch=('x86_64')
 url="https://github.com/rendonett/xogram"
 license=('GPL-3.0-or-later WITH OpenSSL-exception')
@@ -27,7 +27,7 @@ options=(!strip !debug)
 source=(
   "xogram-${pkgver}-x86_64.AppImage::${url}/releases/download/v${pkgver}/xogram-v${pkgver}-linux-x86_64.AppImage"
 )
-sha256sums=('SKIP') # Update via `updpkgsums` after publishing GitHub Release v7.5.3
+sha256sums=('SKIP') # Update via `updpkgsums` after publishing GitHub Release v7.6.0
 
 prepare() {
   chmod +x "xogram-${pkgver}-x86_64.AppImage"

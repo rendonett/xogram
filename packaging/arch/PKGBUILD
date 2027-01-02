@@ -42,7 +42,7 @@ pkgver() {
   cd "$_root/client"
   local tag
   tag="$(git describe --tags --abbrev=0 2>/dev/null | sed 's|.*/||; s/^v//')"
-  [[ -n "$tag" ]] || tag="7.5.3"
+  [[ -n "$tag" ]] || tag="7.6.0"
   printf "%s.r%s.g%s" \
     "$tag" \
     "$(git rev-list --count HEAD)" \

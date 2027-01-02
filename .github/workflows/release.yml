@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version tag (e.g. 7.5.3)'
+        description: 'Release version tag (e.g. 7.6.0)'
         required: true
-        default: '7.5.3'
+        default: '7.6.0'
       draft:
         description: 'Publish as draft GitHub Release'
         type: boolean

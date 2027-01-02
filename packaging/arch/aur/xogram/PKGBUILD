@@ -3,9 +3,9 @@
 # Compiles xogram from source directly on the user's machine.
 
 pkgname=xogram
-pkgver=7.5.3
+pkgver=7.6.0
 pkgrel=1
-pkgdesc="Telegram Desktop client (v7.5.3) with exteraGram plugins, xogram Music, Notes, Studio, tg-ws-proxy & offline Whisper"
+pkgdesc="Telegram Desktop client (v7.6.0) with exteraGram plugins, xogram Music, Notes, Studio, tg-ws-proxy & TinyASR/Whisper"
 arch=('x86_64')
 url="https://github.com/rendonett/xogram"
 license=('GPL-3.0-or-later WITH OpenSSL-exception')

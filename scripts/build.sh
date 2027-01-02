@@ -238,6 +238,9 @@ extra=()
 # (git checkout/merge) делает промахами все зависимые файлы. Для этого
 # лаунчер scripts/ccache-launcher.sh удаляет старый .gch перед пересборкой.
 export CCACHE_DIR="${CCACHE_DIR:-$DEPS/ccache}"
+export CARGO_HOME="${CARGO_HOME:-$DEPS/cargo}"
+export TMPDIR="${TMPDIR:-$BUILD/tmp}"
+mkdir -p "$CARGO_HOME" "$TMPDIR"
 if command -v ccache >/dev/null; then
   mkdir -p "$CCACHE_DIR"
   ccache --set-config=max_size=8G
