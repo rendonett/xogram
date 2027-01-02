@@ -32,9 +32,9 @@
 | `drunk_typer.plugin` | **Drunk Typer** | Adds realistic QWERTY & ЙЦУКЕН adjacent-key typos, doubled letters & hiccups via .drunk <text>. |
 | `emoji_pasta.plugin` | **Emoji Pasta Generator** | Injects hilarious contextual emojis between words via .pasta <text> with customizable vibe packs. |
 | `fake_activity_loop.plugin` | **Fake Activity Loop** | Broadcasts fake typing, voice, video, game, sticker or photo activity via .act <type\|stop> [seconds]. |
-| `fake_nft_gifts_prank.plugin` | **Fake NFT Gifts Prank** | Locally boosts Saved Star Gifts via TL_payments_getSavedStarGifts and adds animated .mint <gift> NFT cards. |
+| `fake_nft_gifts_prank.plugin` | **Fake NFT Gifts & Craft Studio v2.5** | Локальное хранилище Star Gifts с мгновенным обновлением без Esc, нативным апгрейдом в NFT и 3D Craft Studio, обменом с друзьями в xogram (`.sharevault` / `#xgnft`) и командами `.gift`/`.nft`/`.craftpack`/`.mint`. |
 | `fake_profile_badges.plugin` | **Fake Profile Badges Prank** | Locally display Verified, Premium, Support badges & custom bio tags on your own profile via TL user hooks. |
-| `fake_stars_prank.plugin` | **Fake Stars Balance Prank** | Visually inflates your Telegram Stars balance locally via TL_payments_getStarsStatus plus .stars preview. |
+| `fake_stars_prank.plugin` | **Fake Stars & Paid Messages v2.0** | Визуальный баланс Telegram Stars с мгновенным обновлением в UI, локальной отправкой платных сообщений со списанием баланса и историей чеков в кошельке Stars + `.stars`. |
 | `fake_system_alert.plugin` | **Fake System Alerts** | Formats playful fake BSOD, Telegram Notice, Achievement, Ban & OS Update cards via .alert <style> <text>. |
 | `invisible_ink_stego.plugin` | **Invisible Ink Stego** | Hide secret UTF-8 messages inside normal text using zero-width binary encoding (.hide visible \| secret) and reveal via context menu. |
 | `leet_hacker_speak.plugin` | **1337 Hacker Speak** | Converts messages into 1337 5P34K (Mild, Classic, Extreme) via .leet <text> or auto-mode. |

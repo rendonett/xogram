@@ -1,16 +1,35 @@
-"""Visual Telegram Stars balance prank plugin for xogram."""
+"""Visual Telegram Stars balance & paid-messages prank plugin for xogram (v2.0).
+
+Purely local client-side visual simulation:
+- Displays a custom Telegram Stars balance everywhere in the UI (instant live sync).
+- Lets you visually compose and send paid messages (allow_paid_stars > 0) locally:
+  zero requests reach Telegram servers, the outgoing bubble settles cleanly,
+  the fake Stars balance deducts accurately, and a local transaction row appears
+  in Settings -> Telegram Stars.
+"""
 
 from __future__ import annotations
 
+import json
+import os
+import threading
+import time
+from typing import Any, Optional
+
 from base_plugin import BasePlugin, HookResult, HookStrategy, MenuItemData, MenuItemType
+from client_utils import get_selected_account, get_user_config
 from ui.bulletin import BulletinHelper
-from ui.settings import Divider, Header, Input, Selector, Switch
+from ui.settings import Divider, Header, Input, Selector, Switch, Text
+from xogram_runtime import native, schema, tl
 
 __id__ = "xogram_fake_stars"
-__name__ = "Fake Stars Balance Prank"
-__description__ = "Visually inflates your Telegram Stars balance locally via TL_payments_getStarsStatus plus .stars preview."
+__name__ = "Fake Stars & Paid Messages (Visual)"
+__description__ = (
+    "Visual-only local Telegram Stars wallet: custom balance, instant UI sync, "
+    "and purely local paid messages with realistic balance deduction & wallet history."
+)
 __author__ = "xogram"
-__version__ = "1.0"
+__version__ = "2.0"
 
 _PRESET_LABELS = [
     "Custom Amount (below)",
@@ -20,65 +39,103 @@ _PRESET_LABELS = [
     "9,999,999 ⭐ (Telegram CEO)",
 ]
 _PRESET_VALUES = [0, 999999, 1337000, 69420, 9999999]
+_SYNTH_PAID_MSG_ID_BASE = 950_000_000
+
+
+def _peer_from_input_peer(inp: Any, self_id: int) -> tuple[str, int]:
+    if inp is None:
+        return ("user", self_id)
+    name = type(inp).__name__
+    if name == "TL_inputPeerUser":
+        return ("user", int(getattr(inp, "user_id", 0) or 0))
+    if name == "TL_inputPeerChannel":
+        return ("channel", int(getattr(inp, "channel_id", 0) or 0))
+    if name == "TL_inputPeerChat":
+        return ("chat", int(getattr(inp, "chat_id", 0) or 0))
+    return ("user", self_id)
+
+
+def _build_tl_peer(kind: str, pid: int, self_id: int) -> Any:
+    TL = schema().by_name
+    if kind == "channel" and pid > 0:
+        return TL["TL_peerChannel"](channel_id=pid)
+    if kind == "chat" and pid > 0:
+        return TL["TL_peerChat"](chat_id=pid)
+    return TL["TL_peerUser"](user_id=pid if pid > 0 else max(1, self_id))
 
 
 class FakeStarsPrankPlugin(BasePlugin):
     def on_plugin_load(self):
-        self.add_hook("TL_payments_getStarsStatus")
+        self._lock = threading.Lock()
+        self._state_path = os.path.join(native.impl.paths()["data"], "xogram_fake_stars_state.json")
+        self._state = self._load_state()
+        self._pending_tx_req: dict[int, dict] = {}
+
+        self._hooks = [
+            "TL_payments_getStarsStatus",
+            "TL_payments_getStarsTransactions",
+            "TL_messages_sendMessage",
+            "TL_messages_sendMedia",
+            "TL_messages_sendMultiMedia",
+        ]
+        for h in self._hooks:
+            self.add_hook(h)
         self.add_on_send_message_hook()
         self._menu_id = self.add_menu_item(
             MenuItemData(
                 menu_type=MenuItemType.DRAWER_MENU,
-                text="Preview Fake Stars ⭐",
-                subtext="Show current local prank balance",
+                text="Fake Stars Wallet ⭐",
+                subtext="Текущий визуальный баланс и история списаний",
                 on_click=self._on_drawer_click,
             )
         )
+        # Immediately push local balance into Telegram's in-memory Credits store
+        # so paid-message composers & Stars badges see it without reopening Settings.
+        self._sync_balance_to_ui_delayed(delay_ms=250)
 
     def on_plugin_unload(self):
-        self.remove_hook("TL_payments_getStarsStatus")
+        for h in getattr(self, "_hooks", []):
+            self.remove_hook(h)
         self.remove_on_send_message_hook()
         if getattr(self, "_menu_id", None):
             self.remove_menu_item(self._menu_id)
             self._menu_id = None
 
-    def create_settings(self):
-        return [
-            Header(text="Fake Stars Balance Prank"),
-            Switch(
-                key="enabled",
-                text="Enable local Stars spoofing",
-                default=True,
-                subtext="Visual-only client prank on TL_payments_getStarsStatus",
-            ),
-            Selector(
-                key="preset_idx",
-                text="Balance preset",
-                default=0,
-                items=_PRESET_LABELS,
-            ),
-            Input(
-                key="amount",
-                text="Custom Stars amount",
-                default="999999",
-                subtext="Used when Balance preset is set to Custom Amount",
-            ),
-            Divider(),
-            Input(
-                key="cmd",
-                text="Preview command",
-                default=".stars",
-                subtext="Send .stars or .stars 500000 to show a prank receipt",
-            ),
-            Switch(
-                key="show_usd",
-                text="Include estimated USD value",
-                default=True,
-                subtext="Displays approximate dollar value in .stars card",
-            ),
-        ]
+    # ------------------------------------------------------------------
+    # Persistent local wallet state (balance + visual paid-message ledger)
+    # ------------------------------------------------------------------
+    def _default_state(self) -> dict:
+        return {
+            "configured_base": -1,
+            "balance": 999999,
+            "next_msg_id": _SYNTH_PAID_MSG_ID_BASE + 1,
+            "transactions": [],  # newest first, max 60
+        }
 
-    def _target_amount(self) -> int:
+    def _load_state(self) -> dict:
+        try:
+            if os.path.isfile(self._state_path):
+                with open(self._state_path, "r", encoding="utf-8") as fh:
+                    raw = json.load(fh)
+                if isinstance(raw, dict):
+                    st = self._default_state()
+                    st.update(raw)
+                    return st
+        except Exception:
+            pass
+        return self._default_state()
+
+    def _save_state_locked(self):
+        try:
+            os.makedirs(os.path.dirname(self._state_path), exist_ok=True)
+            tmp = self._state_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(self._state, fh, ensure_ascii=False, indent=2)
+            os.replace(tmp, self._state_path)
+        except Exception:
+            pass
+
+    def _configured_target(self) -> int:
         preset_idx = int(self.get_setting("preset_idx", 0) or 0)
         if 0 < preset_idx < len(_PRESET_VALUES):
             return _PRESET_VALUES[preset_idx]
@@ -89,34 +146,336 @@ class FakeStarsPrankPlugin(BasePlugin):
         except ValueError:
             return 999999
 
+    def _current_balance_locked(self) -> int:
+        target = self._configured_target()
+        if int(self._state.get("configured_base", -1)) != target:
+            # User edited the balance setting or picked a new preset -> adopt it!
+            self._state["configured_base"] = target
+            self._state["balance"] = target
+            self._save_state_locked()
+        return max(0, int(self._state.get("balance", target)))
+
+    def _deduct_balance_locked(self, cost: int, peer_kind: str, peer_id: int, msg_count: int) -> tuple[bool, int]:
+        bal = self._current_balance_locked()
+        if cost <= 0:
+            return (True, bal)
+        if bal < cost:
+            return (False, bal)
+        new_bal = bal - cost
+        self._state["balance"] = new_bal
+        # Keep configured_base aligned with new_bal AND update custom amount setting if active
+        # so reloading settings shows the exact live balance after spending!
+        self._state["configured_base"] = new_bal
+        preset_idx = int(self.get_setting("preset_idx", 0) or 0)
+        if preset_idx == 0:
+            try:
+                self.set_setting("amount", str(new_bal))
+            except Exception:
+                pass
+        now = int(time.time())
+        tx_id = f"xgpaid_{now}_{len(self._state.get('transactions', [])) + 1}"
+        txs = self._state.setdefault("transactions", [])
+        txs.insert(0, {
+            "id": tx_id,
+            "amount": -int(cost),
+            "date": now,
+            "peer_kind": peer_kind,
+            "peer_id": int(peer_id),
+            "paid_messages": max(1, int(msg_count)),
+        })
+        del txs[60:]
+        self._save_state_locked()
+        return (True, new_bal)
+
+    def _push_balance_to_ui(self, account: Optional[int] = None, amount: Optional[int] = None):
+        if not self.get_setting("enabled", True):
+            return
+        with self._lock:
+            bal = self._current_balance_locked() if amount is None else max(0, int(amount))
+        try:
+            if not hasattr(native.impl, "set_local_stars_balance"):
+                return
+            if account is not None:
+                native.impl.set_local_stars_balance(int(account), bal)
+            else:
+                accs = native.impl.accounts() or [0]
+                for acc in accs:
+                    native.impl.set_local_stars_balance(int(acc), bal)
+        except Exception:
+            pass
+
+    def _sync_balance_to_ui_delayed(self, delay_ms: int = 200):
+        try:
+            native.call_on_main(lambda: self._push_balance_to_ui(), delay_ms=delay_ms)
+        except Exception:
+            self._push_balance_to_ui()
+
+    def _self_id(self, account: int) -> int:
+        try:
+            info = native.impl.self_user(int(account)) or {}
+            if info.get("id"):
+                return int(info["id"])
+        except Exception:
+            pass
+        try:
+            uid = int(get_user_config(account).getClientUserId() or 0)
+            if uid > 0:
+                return uid
+        except Exception:
+            pass
+        return 1
+
+    # ------------------------------------------------------------------
+    # Settings UI
+    # ------------------------------------------------------------------
+    def create_settings(self):
+        with self._lock:
+            bal = self._current_balance_locked()
+            tx_cnt = len(self._state.get("transactions", []))
+        return [
+            Header(text="Fake Stars & Paid Messages (локальный визуал)"),
+            Switch(
+                key="enabled",
+                text="Включить локальный баланс Telegram Stars",
+                default=True,
+                subtext=f"Текущий баланс: {bal:,} ⭐ · локальных списаний: {tx_cnt}",
+                on_change=lambda _v: self._sync_balance_to_ui_delayed(delay_ms=30),
+            ),
+            Switch(
+                key="fake_paid_messages",
+                text="Визуально писать за звёзды (локально, 0 реальных ⭐)",
+                default=True,
+                subtext=(
+                    "Перехватывает платные сообщения локально (не уходит на сервер): "
+                    "пузырёк «отправляется», фейк-баланс честно списывается, чек появляется в истории Stars."
+                ),
+            ),
+            Selector(
+                key="preset_idx",
+                text="Пресет баланса",
+                default=0,
+                items=_PRESET_LABELS,
+                on_change=lambda _v: self._sync_balance_to_ui_delayed(delay_ms=30),
+            ),
+            Input(
+                key="amount",
+                text="Свой баланс Stars",
+                default="999999",
+                subtext="Применяется при пресете Custom Amount и уменьшается при платных сообщениях",
+                on_change=lambda _v: self._sync_balance_to_ui_delayed(delay_ms=50),
+            ),
+            Text(
+                text="⚡ Применить баланс в интерфейсе прямо сейчас",
+                subtext="Мгновенно обновляет баланс в кошельке и полях ввода без перезапуска",
+                accent=True,
+                on_click=self._action_apply_now,
+            ),
+            Text(
+                text="🗑️ Очистить историю локальных списаний",
+                subtext="Удаляет только фейковые транзакции плагина и восстанавливает баланс",
+                red=True,
+                on_click=self._action_reset_wallet,
+            ),
+            Divider(),
+            Input(
+                key="cmd",
+                text="Команда карточки кошелька",
+                default=".stars",
+                subtext="Напиши .stars, .stars 500000 (установить баланс) или .stars reset",
+            ),
+            Switch(
+                key="show_usd",
+                text="Показывать примерную сумму в USD в карточке .stars",
+                default=True,
+            ),
+        ]
+
+    def _action_apply_now(self, *_args):
+        with self._lock:
+            self._state["configured_base"] = -1
+            bal = self._current_balance_locked()
+        self._push_balance_to_ui(amount=bal)
+        BulletinHelper.show_success(f"⭐ Баланс обновлён локально: {bal:,} Stars")
+
+    def _action_reset_wallet(self, *_args):
+        with self._lock:
+            self._state["transactions"] = []
+            self._state["configured_base"] = -1
+            bal = self._current_balance_locked()
+            self._save_state_locked()
+        self._push_balance_to_ui(amount=bal)
+        BulletinHelper.show_info(f"История очищена · баланс: {bal:,} ⭐")
+
     def _on_drawer_click(self, context):
-        amt = self._target_amount()
-        state = "ACTIVE" if self.get_setting("enabled", True) else "PAUSED"
-        BulletinHelper.show_success(f"⭐ Fake Stars ({state}): {amt:,} Stars")
+        with self._lock:
+            amt = self._current_balance_locked()
+            tx_cnt = len(self._state.get("transactions", []))
+        self._push_balance_to_ui(amount=amt)
+        state = "ON" if self.get_setting("enabled", True) else "OFF"
+        BulletinHelper.show_success(f"⭐ Fake Stars ({state}): {amt:,} ⭐ · списаний: {tx_cnt}")
+
+    # ------------------------------------------------------------------
+    # MTP Pre-Request Hooks (Local Visual Paid Messages — ZERO server call!)
+    # ------------------------------------------------------------------
+    def _build_paid_updates_locked(
+        self,
+        random_ids: list[int],
+        new_balance: int,
+    ) -> Any:
+        TL = schema().by_name
+        now = int(time.time())
+        updates = tl.ArrayList()
+        for rid in random_ids:
+            mid = int(self._state.get("next_msg_id", _SYNTH_PAID_MSG_ID_BASE + 1))
+            if mid >= 1_070_000_000:
+                mid = _SYNTH_PAID_MSG_ID_BASE + 1
+            self._state["next_msg_id"] = mid + 1
+            updates.append(TL["TL_updateMessageID"](id=mid, random_id=int(rid)))
+        updates.append(TL["TL_updateStarsBalance"](
+            balance=TL["TL_starsAmount"](amount=int(new_balance), nanos=0),
+        ))
+        self._save_state_locked()
+        return TL["TL_updates"](
+            updates=updates,
+            users=tl.ArrayList(),
+            chats=tl.ArrayList(),
+            date=now,
+            seq=0,
+        )
+
+    def pre_request_hook(self, request_name: str, account: int, request):
+        if not self.get_setting("enabled", True):
+            return HookResult()
+
+        if request_name == "TL_payments_getStarsTransactions":
+            with self._lock:
+                self._pending_tx_req[int(account)] = {
+                    "offset": str(getattr(request, "offset", "") or ""),
+                    "inbound": bool(getattr(request, "inbound", False)),
+                    "ton": bool(getattr(request, "ton", False)),
+                }
+            return HookResult()
+
+        if request_name not in (
+            "TL_messages_sendMessage",
+            "TL_messages_sendMedia",
+            "TL_messages_sendMultiMedia",
+        ):
+            return HookResult()
+
+        if not self.get_setting("fake_paid_messages", True):
+            return HookResult()
+
+        allow_paid = int(getattr(request, "allow_paid_stars", 0) or 0)
+        if allow_paid <= 0:
+            # Never touch ordinary free messages!
+            return HookResult()
+
+        try:
+            self_id = self._self_id(account)
+            peer_kind, peer_id = _peer_from_input_peer(getattr(request, "peer", None), self_id)
+            random_ids: list[int] = []
+            if request_name == "TL_messages_sendMultiMedia":
+                for item in getattr(request, "multi_media", None) or []:
+                    rid = int(getattr(item, "random_id", 0) or 0)
+                    if rid:
+                        random_ids.append(rid)
+            else:
+                rid = int(getattr(request, "random_id", 0) or 0)
+                if rid:
+                    random_ids.append(rid)
+            if not random_ids:
+                return HookResult()
+
+            with self._lock:
+                ok, new_bal = self._deduct_balance_locked(
+                    cost=allow_paid,
+                    peer_kind=peer_kind,
+                    peer_id=peer_id,
+                    msg_count=len(random_ids),
+                )
+                if not ok:
+                    BulletinHelper.show_error(
+                        f"Недостаточно фейк-звёзд: нужно {allow_paid:,} ⭐, доступно {new_bal:,} ⭐"
+                    )
+                    return HookResult(strategy=HookStrategy.CANCEL)
+                resp = self._build_paid_updates_locked(random_ids, new_bal)
+
+            self._push_balance_to_ui(account=account, amount=new_bal)
+            BulletinHelper.show_info(
+                f"⭐ −{allow_paid:,} Stars (визуально) · Остаток: {new_bal:,} ⭐"
+            )
+            return HookResult(strategy=HookStrategy.RESPOND, response=resp)
+        except Exception as exc:
+            self.log.warning("Visual paid message hook error: %s", exc)
+            return HookResult()
+
+    # ------------------------------------------------------------------
+    # MTP Post-Request Hooks (Stars Balance + Local Paid Transactions)
+    # ------------------------------------------------------------------
+    def _build_local_txs_locked(self, account: int) -> list[Any]:
+        TL = schema().by_name
+        self_id = self._self_id(account)
+        out = []
+        for tx in self._state.get("transactions", [])[:30]:
+            try:
+                peer_obj = _build_tl_peer(
+                    str(tx.get("peer_kind", "user")),
+                    int(tx.get("peer_id", 0)),
+                    self_id,
+                )
+                out.append(TL["TL_starsTransaction"](
+                    id=str(tx.get("id") or f"xgpaid_{tx.get('date', 0)}"),
+                    amount=TL["TL_starsAmount"](amount=int(tx.get("amount", 0)), nanos=0),
+                    date=int(tx.get("date") or time.time()),
+                    peer=TL["TL_starsTransactionPeer"](peer=peer_obj),
+                    paid_messages=max(1, int(tx.get("paid_messages", 1))),
+                ))
+            except Exception:
+                continue
+        return out
 
     def post_request_hook(self, request_name: str, account: int, response, error):
-        if request_name != "TL_payments_getStarsStatus" or error is not None or response is None:
+        if error is not None or response is None:
+            return HookResult()
+        if request_name not in ("TL_payments_getStarsStatus", "TL_payments_getStarsTransactions"):
             return HookResult()
         if not self.get_setting("enabled", True):
             return HookResult()
         try:
-            amount = self._target_amount()
+            TL = schema().by_name
+            with self._lock:
+                amount = self._current_balance_locked()
+                req_ctx = self._pending_tx_req.pop(int(account), None) or {}
+                inject_txs = (
+                    not req_ctx.get("ton", False)
+                    and not req_ctx.get("inbound", False)
+                    and req_ctx.get("offset", "") == ""
+                    and bool(self._state.get("transactions"))
+                )
+                local_txs = self._build_local_txs_locked(account) if inject_txs else []
+
             bal = getattr(response, "balance", None)
             if bal is not None and hasattr(bal, "amount"):
                 bal.amount = amount
                 if hasattr(bal, "nanos"):
                     bal.nanos = 0
             elif hasattr(response, "balance"):
-                from org.telegram.tgnet import TLRPC
-                new_bal = TLRPC.TL_starsAmount()
-                new_bal.amount = amount
-                if hasattr(new_bal, "nanos"):
-                    new_bal.nanos = 0
-                response.balance = new_bal
+                response.balance = TL["TL_starsAmount"](amount=amount, nanos=0)
+
+            if local_txs and hasattr(response, "history"):
+                merged = tl.ArrayList(local_txs)
+                for existing in getattr(response, "history", None) or []:
+                    merged.append(existing)
+                response.history = merged
+
             return HookResult(strategy=HookStrategy.MODIFY, response=response)
         except Exception:
             return HookResult()
 
+    # ------------------------------------------------------------------
+    # Chat command: .stars [amount | reset]
+    # ------------------------------------------------------------------
     def on_send_message_hook(self, account: int, params):
         raw = getattr(params, "message", None)
         if not isinstance(raw, str):
@@ -127,13 +486,24 @@ class FakeStarsPrankPlugin(BasePlugin):
             return HookResult()
 
         arg = stripped[len(cmd):].strip()
+        if arg.lower() == "reset":
+            self._action_reset_wallet()
+            return HookResult(strategy=HookStrategy.CANCEL)
+
         digits = "".join(ch for ch in arg if ch.isdigit())
         if digits:
             amt = max(0, min(999_999_999, int(digits)))
             self.set_setting("preset_idx", 0)
             self.set_setting("amount", str(amt))
+            with self._lock:
+                self._state["configured_base"] = amt
+                self._state["balance"] = amt
+                self._save_state_locked()
+            self._push_balance_to_ui(account=account, amount=amt)
         else:
-            amt = self._target_amount()
+            with self._lock:
+                amt = self._current_balance_locked()
+            self._push_balance_to_ui(account=account, amount=amt)
 
         lines = [
             "⭐ TELEGRAM STARS WALLET ⭐",
